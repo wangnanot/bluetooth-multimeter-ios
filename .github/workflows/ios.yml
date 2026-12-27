@@ -27,6 +27,38 @@ permissions:
   contents: read
 
 jobs:
+  check_environment:
+    name: Check TestFlight deployment rules
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (inputs.register_app_id || inputs.testflight)
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: read
+      deployments: read
+      contents: read
+    steps:
+      # A job referencing an unknown environment would create it without protection rules.
+      - name: Require the existing testflight environment to allow only the main branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          endpoint="repos/$GITHUB_REPOSITORY/environments/testflight"
+          if ! environment=$(gh api "$endpoint"); then
+            echo "::error::Cannot find or read testflight. Check Settings > Environments in this repository."
+            exit 1
+          fi
+          if ! jq -e '.name == "testflight" and .deployment_branch_policy.custom_branch_policies == true and .deployment_branch_policy.protected_branches == false' <<<"$environment" >/dev/null; then
+            echo "::error::Choose Selected branches and tags for testflight, then add Branch main."
+            exit 1
+          fi
+          policies=$(gh api "$endpoint/deployment-branch-policies")
+          if ! jq -e '.total_count == 1 and (.branch_policies | length) == 1 and .branch_policies[0].type == "branch" and .branch_policies[0].name == "main"' <<<"$policies" >/dev/null; then
+            echo "::error::The only allowed testflight deployment must be Branch main."
+            exit 1
+          fi
+          echo "Verified the testflight environment and main-only deployment rule."
+
   compile:
     name: Compile for iPhone
     runs-on: macos-26
@@ -47,8 +79,8 @@ jobs:
 
   testflight:
     name: ${{ inputs.register_app_id && 'Register iOS App ID' || 'Upload to TestFlight' }}
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (inputs.register_app_id || inputs.testflight)
-    needs: compile
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (inputs.register_app_id || inputs.testflight) && needs.check_environment.result == 'success'
+    needs: [compile, check_environment]
     runs-on: macos-26
     timeout-minutes: 35
     environment: testflight

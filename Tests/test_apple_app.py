@@ -38,18 +38,18 @@ class AppleAppTests(unittest.TestCase):
 
     @patch("apple_app.apple")
     def test_register_then_verify(self, api):
-        api.side_effect = [[], self.record, [self.record]]
+        api.side_effect = [[], self.record, [self.record], []]
         apple_app.run("register", self.bundle)
         read = call("bundle-ids", "list", "--bundle-id-identifier", self.bundle, "--strict-match-identifier")
         create = call("bundle-ids", "create", self.bundle, "--platform", "IOS", "--name", "Bluetooth Multimeter iOS")
-        self.assertEqual(api.call_args_list, [read, create, read])
+        app_read = call("apps", "list", "--bundle-id-identifier", self.bundle, "--strict-match-identifier")
+        self.assertEqual(api.call_args_list, [read, create, read, app_read])
 
     @patch("apple_app.apple")
     def test_existing_id_is_reused(self, api):
-        api.return_value = [self.record]
+        api.side_effect = [[self.record], [{"id": "example", "attributes": {"bundleId": self.bundle}}]]
         apple_app.run("register", self.bundle)
-        self.assertEqual(api.call_count, 1)
-        self.assertEqual(api.call_args.args[1], "list")
+        self.assertEqual([c.args[:2] for c in api.call_args_list], [("bundle-ids", "list"), ("apps", "list")])
 
     @patch("apple_app.apple")
     def test_unexpected_id_never_creates(self, api):

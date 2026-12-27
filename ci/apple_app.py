@@ -60,7 +60,11 @@ def run(action, bundle):
             apple("bundle-ids", "create", bundle, "--platform", "IOS", "--name", "Bluetooth Multimeter iOS")
             if lookup("bundle-ids", bundle) is None:
                 raise SystemExit("Apple has not confirmed the new identifier. Check Identifiers before retrying.")
-        print("Verified the iOS App ID. Create or check the app record in App Store Connect before upload.")
+        print("Verified the iOS App ID.", flush=True)
+        if lookup("apps", bundle) is None:
+            print("No matching App Store Connect record is visible. Create it or verify access before upload.")
+        else:
+            print("Verified the App Store Connect record.")
     elif action == "verify":
         if lookup("apps", bundle) is None:
             raise SystemExit("Create the matching iOS app in App Store Connect before signing.")

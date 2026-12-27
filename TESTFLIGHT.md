@@ -22,7 +22,7 @@
 
 ## 3. 注册 App ID 并建立 App 记录
 
-1. 在 **Actions → iOS → Run workflow** 选择 `main`，只勾选 **Register the iOS App ID only**。工作流先查询精确匹配的标识符，已存在则复用，缺失时注册并回读确认。本步骤不会创建证书或上传构建。也可在 [Apple Developer → Identifiers](https://developer.apple.com/account/resources/identifiers/list) 手动注册 Explicit App ID，选择 App。前台 BLE 无需开启后台蓝牙。
+1. 在 **Actions → iOS → Run workflow** 选择 `main`，只勾选 **Register the iOS App ID only**。工作流先检查 `testflight` 环境是否存在且仅允许 `main` 分支部署。验证通过后，查询精确匹配的标识符，已存在则复用，缺失时注册并回读确认。最后查询 App Store Connect 是否已有对应记录。本步骤不会创建证书或上传构建。也可在 [Apple Developer → Identifiers](https://developer.apple.com/account/resources/identifiers/list) 手动注册 Explicit App ID，选择 App。前台 BLE 无需开启后台蓝牙。
 2. 确认注册成功后，进入同一团队的 [App Store Connect → 我的 App](https://appstoreconnect.apple.com/apps)，若没有对应记录，点击「+ → 新建 App」。选择 iOS、简体中文、刚注册的 Bundle ID。名称可填「蓝牙万用表」，SKU 可填 `meter-ios-001`。名称须可用，SKU 须在团队内唯一。App Store Connect 的首次建档需要在网页完成。
 3. 配置 `CERTIFICATE_PRIVATE_KEY`。此私钥独立于 .p8。若已有对应分发证书的私钥，可以复用。首次创建可在可信电脑的全新目录中运行下列命令，使用 Windows 时可在 Git Bash 中运行。请保留安全备份，并在后续构建复用同一把私钥。
 
