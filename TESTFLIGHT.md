@@ -41,6 +41,12 @@ openssl genrsa -out meter-distribution.pem 2048
 3. 等待 Apple 处理构建。要查询进度，在 **Run workflow** 取消全部勾选，仅在 **Check a TestFlight build number only** 填写上传日志中的构建号，例如 `12.1`。工作流只读取对应 iOS 构建的处理状态和内部测试状态，最多等候约 12 分钟。可重复查询，不会重新上传。若出现 `MISSING_EXPORT_COMPLIANCE`，请在 App Store Connect 根据实际 App 功能如实回答。显示 `READY_FOR_BETA_TESTING` 后，在「TestFlight → 内部测试」创建组，添加有权访问该 App 的团队账号和相应构建。此流程不发起外部测试审核，也不提交 App Store 上架。
 4. 在 iPhone 安装 [TestFlight](https://apps.apple.com/app/testflight/id899247664)，使用受邀账号接受邀请并安装。打开后默认显示演示数据。点击「连接万用表」搜索使用本项目 BLE 协议的外设。确认已显示实际设备名并收到数据后再测试。
 
+### 为指定构建准备内部测试组
+
+仅在开发者已确认该构建不使用非豁免加密时，在手动工作流中只填写 **Confirm NO non-exempt encryption** 的版本和构建号，格式为 `0.1.0/12.2`。此操作会向 Apple 提交当前构建的出口合规声明。它会先核实 App、iOS 版本、构建号和仅限内部测试的分发范围，保留已提交的声明，随后回读确认。其他构建不受影响。
+
+确认可测试后，工作流准备仅含此构建的私有内部测试组，停用自动分发，不发送邀请。进入 App Store Connect 的「TestFlight → 内部测试」，选择对应的 iPhone 测试组并添加本人账号。若只需查询状态，请仅使用 **Check a TestFlight build number only**。
+
 ## 建议的真机检查
 
 - 使用低压、已知读数的来源。核对显示值、单位、正负号、保持和相对基准。
