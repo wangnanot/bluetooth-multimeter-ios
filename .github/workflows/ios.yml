@@ -105,7 +105,7 @@ jobs:
       - name: Register or verify the explicit iOS App ID
         if: inputs.register_app_id
         env:
-          BUNDLE_ID: ${{ vars.BUNDLE_ID }}
+          BUNDLE_ID: ${{ vars.BUNDLE_ID || 'io.github.wangnanot.multimeter' }}
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           APP_STORE_CONNECT_KEY_IDENTIFIER: ${{ secrets.APP_STORE_CONNECT_KEY_IDENTIFIER }}
           APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
@@ -113,7 +113,7 @@ jobs:
       - name: Sign the iPhone archive and upload the internal build
         if: inputs.testflight && !inputs.register_app_id
         env:
-          BUNDLE_ID: ${{ vars.BUNDLE_ID }}
+          BUNDLE_ID: ${{ vars.BUNDLE_ID || 'io.github.wangnanot.multimeter' }}
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           APP_STORE_CONNECT_KEY_IDENTIFIER: ${{ secrets.APP_STORE_CONNECT_KEY_IDENTIFIER }}
           APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}

@@ -10,11 +10,11 @@
 
 1. 在自己控制的 GitHub 仓库中打开 **Settings → Environments**，创建 `testflight`。在 **Deployment branches and tags** 选择 **Selected branches and tags**，只添加类型为 Branch 的 `main` 规则。建议启用受信任的审核人，限制主分支写入，并检查每次发布的提交。公开仓库的日志可被他人读取。请勿把密钥写进工作流、仓库、聊天、Issue 或日志。
 2. 在 [App Store Connect → 用户和访问 → 集成](https://appstoreconnect.apple.com/access/integrations/api) 确认团队，使用团队 API 密钥。按需授予注册标识符、读取 App、管理分发证书和描述文件、上传构建的权限。首次启用 API 可能需要账号持有人操作。保管好只可下载一次的 .p8 文件。
-3. 将下表内容填入该仓库的 `testflight` 环境。注册 App ID 时只需前四行。最后一行可在注册后、首次签名前配置。请在保存前核对仓库所有者和环境名。
+3. 在该仓库的 `testflight` 环境中，使用 **Environment secrets → Add environment secret** 分别保存三个 `APP_STORE_CONNECT_` 开头的密钥。最后一行可在注册后、首次签名前配置。请在保存前核对仓库所有者和环境名。
 
 | 类型 | 名称 | 值 |
 | --- | --- | --- |
-| Environment variable | `BUNDLE_ID` | `io.github.wangnanot.multimeter`，须与 Xcode 中所有配置的标识符完全一致 |
+| Environment variable（可选） | `BUNDLE_ID` | 默认使用 `io.github.wangnanot.multimeter`。若设置此变量，须与 Xcode 中所有配置的标识符完全一致 |
 | Environment secret | `APP_STORE_CONNECT_ISSUER_ID` | 团队密钥页面上的 Issuer ID |
 | Environment secret | `APP_STORE_CONNECT_KEY_IDENTIFIER` | 团队密钥的 Key ID |
 | Environment secret | `APP_STORE_CONNECT_PRIVATE_KEY` | .p8 原文，包括首尾行与真实换行 |
