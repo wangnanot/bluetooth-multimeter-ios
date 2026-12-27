@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ci"))
-from export_options import export_options
+from export_options import check_export, cloud_export_options, export_options
 
 
 class ExportOptionsTests(unittest.TestCase):
@@ -49,6 +49,23 @@ class ExportOptionsTests(unittest.TestCase):
         self.profile["Entitlements"]["get-task-allow"] = True
         with self.assertRaises(ValueError):
             export_options(self.profile, self.bundle)
+
+    def test_export_matches_archive_and_profile(self):
+        info = {"CFBundleVersion": "12.1", "CFBundleIdentifier": self.bundle}
+        settings = export_options(self.profile, self.bundle)
+        check_export(self.profile, info, settings, self.bundle, "12.1")
+        for change in ({"teamID": "OTHER"}, {"destination": "upload"},
+                       {"testFlightInternalTestingOnly": False}, {"method": "development"}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                check_export(self.profile, info, {**settings, **change}, self.bundle, "12.1")
+        for change in ({"CFBundleVersion": "12.0"}, {"CFBundleIdentifier": "org.example.other"}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                check_export(self.profile, {**info, **change}, settings, self.bundle, "12.1")
+
+    def test_invalid_cloud_team(self):
+        for team in (None, "?", "ABCD123456/x", "A BCD12345", 123):
+            with self.subTest(team=team), self.assertRaises(SystemExit):
+                cloud_export_options(team)
 
 
 if __name__ == "__main__":

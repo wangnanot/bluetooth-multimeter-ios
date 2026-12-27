@@ -10,7 +10,7 @@
 
 1. 在自己控制的 GitHub 仓库中打开 **Settings → Environments**，创建 `testflight`。在 **Deployment branches and tags** 选择 **Selected branches and tags**，只添加类型为 Branch 的 `main` 规则。建议启用受信任的审核人，限制主分支写入，并检查每次发布的提交。公开仓库的日志可被他人读取。请勿把密钥写进工作流、仓库、聊天、Issue 或日志。
 2. 在 [App Store Connect → 用户和访问 → 集成](https://appstoreconnect.apple.com/access/integrations/api) 确认团队，使用团队 API 密钥。按需授予注册标识符、读取 App、管理分发证书和描述文件、上传构建的权限。首次启用 API 可能需要账号持有人操作。保管好只可下载一次的 .p8 文件。
-3. 在该仓库的 `testflight` 环境中，使用 **Environment secrets → Add environment secret** 分别保存三个 `APP_STORE_CONNECT_` 开头的密钥。最后一行可在注册后、首次签名前配置。请在保存前核对仓库所有者和环境名。
+3. 在该仓库的 `testflight` 环境中，使用 **Environment secrets → Add environment secret** 分别保存三个 `APP_STORE_CONNECT_` 开头的密钥。请在保存前核对仓库所有者和环境名。
 
 | 类型 | 名称 | 值 |
 | --- | --- | --- |
@@ -18,13 +18,14 @@
 | Environment secret | `APP_STORE_CONNECT_ISSUER_ID` | 团队密钥页面上的 Issuer ID |
 | Environment secret | `APP_STORE_CONNECT_KEY_IDENTIFIER` | 团队密钥的 Key ID |
 | Environment secret | `APP_STORE_CONNECT_PRIVATE_KEY` | .p8 原文，包括首尾行与真实换行 |
-| Environment secret | `CERTIFICATE_PRIVATE_KEY` | 用于 Apple Distribution 证书的 RSA 私钥，PEM 原文 |
+| Environment secret（手动签名可选） | `CERTIFICATE_PRIVATE_KEY` | 已配置时使用对应的 Apple Distribution 证书 RSA 私钥，PEM 原文。留空时请求 Xcode 云签名 |
 
 ## 3. 注册 App ID 并建立 App 记录
 
 1. 在 **Actions → iOS → Run workflow** 选择 `main`，只勾选 **Register the iOS App ID only**。这个选项在 GitHub 托管的 Linux 运行器上测试脚本、检查 `testflight` 环境是否存在且仅允许 `main` 分支部署。验证通过后，查询精确匹配的标识符，已存在则复用，缺失时注册并回读确认。最后查询 App Store Connect 是否已有对应记录。本步骤不会创建证书或上传构建。iPhone 编译、签名和上传仍使用 macOS。也可在 [Apple Developer → Identifiers](https://developer.apple.com/account/resources/identifiers/list) 手动注册 Explicit App ID，选择 App。前台 BLE 无需开启后台蓝牙。
 2. 确认注册成功后，进入同一团队的 [App Store Connect → 我的 App](https://appstoreconnect.apple.com/apps)，若没有对应记录，点击「+ → 新建 App」。选择 iOS、简体中文、刚注册的 Bundle ID。名称可填「蓝牙万用表」，SKU 可填 `meter-ios-001`。名称须可用，SKU 须在团队内唯一。App Store Connect 的首次建档需要在网页完成。
-3. 配置 `CERTIFICATE_PRIVATE_KEY`。此私钥独立于 .p8。若已有对应分发证书的私钥，可以复用。首次创建可在可信电脑的全新目录中运行下列命令，使用 Windows 时可在 Git Bash 中运行。请保留安全备份，并在后续构建复用同一把私钥。
+3. 对于使用默认 App ID 前缀的新标识符，可选择 **Export and check an internal IPA only** 和 **Allow creating a missing distribution certificate and provisioning profile**，允许 Xcode 在导出时管理签名。此操作可在建立 App 记录前进行，可能产生证书或描述文件。它会检查代码签名、描述文件、团队、标识符和构建号，随后清除临时文件。不会上传或保存 IPA。需要团队具备[云签名权限](https://developer.apple.com/help/account/certificates/cloud-managed-certificates/)。旧版自定义 App ID 前缀可能与团队 ID 不同，建议使用手动签名。
+4. 如果团队无法使用云签名，可配置 `CERTIFICATE_PRIVATE_KEY` 切换至手动签名。此私钥独立于 .p8。若已有对应分发证书的私钥，可以复用。首次创建可在可信电脑的全新目录中运行下列命令，使用 Windows 时可在 Git Bash 中运行。请保留安全备份，并在后续构建复用同一把私钥。
 
 ```sh
 umask 077
@@ -35,7 +36,7 @@ openssl genrsa -out meter-distribution.pem 2048
 
 ## 4. 内部测试
 
-1. 在 **Actions → iOS → Run workflow** 选择 `main`，关闭注册选项，勾选 **Upload this build for internal TestFlight testing**。仅在缺少证书或描述文件且同意创建时，额外勾选 **Allow creating a missing distribution certificate and provisioning profile**。创建证书会占用团队配额。流程不撤销现有证书。如已达到上限，请联系团队管理员。
+1. 在 **Actions → iOS → Run workflow** 选择 `main`，关闭注册和仅检查签名两个选项，勾选 **Upload this build for internal TestFlight testing**。使用云签名或允许创建缺失的手动签名材料时，额外勾选 **Allow creating a missing distribution certificate and provisioning profile**。创建证书会占用团队配额。流程不撤销现有证书。如已达到上限，请联系团队管理员。
 2. 工作流通过开源 Codemagic CLI 调用 Apple API，确认 App 记录与 Bundle ID 匹配，获取签名材料并检查描述文件。Xcode 归档后将仅限内部测试的构建上传至 App Store Connect。构建号为工作流运行序号加重试序号。请使用最新一次运行，避免重跑过旧的版本。
 3. 等待 Apple 处理构建。如出现出口合规问题，请根据实际 App 功能如实回答。在「TestFlight → 内部测试」创建组，添加有权访问该 App 的团队账号和相应构建。此流程不发起外部测试审核，也不提交 App Store 上架。
 4. 在 iPhone 安装 [TestFlight](https://apps.apple.com/app/testflight/id899247664)，使用受邀账号接受邀请并安装。打开后默认显示演示数据。点击「连接万用表」搜索使用本项目 BLE 协议的外设。确认已显示实际设备名并收到数据后再测试。
@@ -55,4 +56,5 @@ openssl genrsa -out meter-distribution.pem 2048
 | Signing files | 团队密钥的证书管理权限、App 记录和 Bundle ID、证书私钥是否匹配、是否允许首次创建 |
 | Keychain / Certificate import | 确认使用 GitHub 托管的全新 macOS 运行器，证书和私钥可用 |
 | Archive / IPA export | 用于发布的证书及描述文件是否属于同一团队和 App，普通编译是否已通过 |
+| Code signature / Signed profile | 导出包的代码签名、描述文件、Bundle ID、团队和构建号是否一致 |
 | TestFlight upload | 检查上传权限、协议是否待接受、构建号是否重复，并在 App Store Connect 查看处理结果 |

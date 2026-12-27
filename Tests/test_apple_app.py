@@ -1,7 +1,9 @@
 """Exercise App ID registration and release guards without contacting Apple."""
 import os
+import plistlib
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import call, patch
@@ -78,6 +80,41 @@ class AppleAppTests(unittest.TestCase):
         apple_app.run("verify", self.bundle)
         for c in api.call_args_list:
             self.assertEqual(c.args[:2], ("apps", "list"))
+
+    @patch("apple_app.apple")
+    def test_cloud_signing_preflight_and_upload(self, api):
+        env = dict(CREATE_SIGNING="true", UPLOAD_TESTFLIGHT="false", CHECK_SIGNING="true")
+        row = {"id": "example", "attributes": {**self.record["attributes"], "seedId": "ABCD123456"}}
+        app = {"id": "example", "attributes": {"bundleId": self.bundle}}
+        with tempfile.TemporaryDirectory() as directory:
+            dest = Path(directory) / "export.plist"
+            api.side_effect = [[row], []]
+            apple_app.prepare_signing(env, self.bundle, dest)
+            options = plistlib.loads(dest.read_bytes())
+            self.assertEqual(options["teamID"], "ABCD123456")
+            self.assertEqual(options["signingStyle"], "automatic")
+            self.assertEqual(options["destination"], "export")
+            self.assertIs(options["testFlightInternalTestingOnly"], True)
+            self.assertNotIn("provisioningProfiles", options)
+            dest.unlink()
+            upload = dict(env, UPLOAD_TESTFLIGHT="true", CHECK_SIGNING="false")
+            for update, data in [
+                (upload, [[row], []]), (upload, [[]]),
+                (env, [[self.record], []]), (dict(env, CREATE_SIGNING="false"), [[row], []]),
+                (dict(env, UPLOAD_TESTFLIGHT="true"), []), (dict(env, CHECK_SIGNING="false"), []),
+            ]:
+                api.side_effect = data
+                with self.subTest(update=update), self.assertRaises(SystemExit):
+                    apple_app.prepare_signing(update, self.bundle, dest)
+                self.assertFalse(dest.exists())
+            api.side_effect = [[row], [app]]
+            apple_app.prepare_signing(upload, self.bundle, dest)
+            self.assertEqual(plistlib.loads(dest.read_bytes()), options)
+            dest.unlink()
+            api.side_effect = [[row], [app]]
+            apple_app.prepare_signing(dict(upload, CERTIFICATE_PRIVATE_KEY="example"), self.bundle, dest)
+            self.assertFalse(dest.exists())
+        self.assertTrue(all(c.args[1] == "list" for c in api.call_args_list))
 
     @patch.dict(os.environ, {"CERTIFICATE_PRIVATE_KEY": "private-test-value"})
     @patch("apple_app.subprocess.run")

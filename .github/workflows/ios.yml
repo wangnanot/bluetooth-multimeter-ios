@@ -12,6 +12,11 @@ on:
         type: boolean
         required: true
         default: false
+      check_signing:
+        description: "Export and check an internal IPA only (no upload)"
+        type: boolean
+        required: true
+        default: false
       testflight:
         description: "Upload this build for internal TestFlight testing"
         type: boolean
@@ -29,7 +34,7 @@ permissions:
 jobs:
   check_environment:
     name: Check TestFlight deployment rules
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (inputs.register_app_id || inputs.testflight)
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (inputs.register_app_id || inputs.check_signing || inputs.testflight)
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:
@@ -81,8 +86,8 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/Unsigned" CODE_SIGNING_ALLOWED=NO build
 
   testflight:
-    name: ${{ inputs.register_app_id && 'Register iOS App ID' || 'Upload to TestFlight' }}
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (inputs.register_app_id || inputs.testflight) && needs.check_environment.result == 'success'
+    name: ${{ inputs.register_app_id && 'Register iOS App ID' || inputs.check_signing && 'Check iOS distribution signing' || 'Upload to TestFlight' }}
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (inputs.register_app_id || inputs.check_signing || inputs.testflight) && needs.check_environment.result == 'success'
     needs: [compile, check_environment]
     runs-on: ${{ inputs.register_app_id && 'ubuntu-latest' || 'macos-26' }}
     timeout-minutes: 35
@@ -92,9 +97,9 @@ jobs:
       cancel-in-progress: false
     steps:
       - name: Reject ambiguous release options
-        if: inputs.register_app_id && (inputs.testflight || inputs.create_signing)
+        if: (inputs.register_app_id && (inputs.check_signing || inputs.testflight || inputs.create_signing)) || (inputs.check_signing && inputs.testflight)
         run: |
-          echo "Choose App ID registration alone. Run TestFlight separately after creating the app record."
+          echo "Choose one operation. Registration does not support signing."
           exit 1
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -113,8 +118,8 @@ jobs:
           APP_STORE_CONNECT_KEY_IDENTIFIER: ${{ secrets.APP_STORE_CONNECT_KEY_IDENTIFIER }}
           APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
         run: python3 ci/apple_app.py register
-      - name: Sign the iPhone archive and upload the internal build
-        if: inputs.testflight && !inputs.register_app_id
+      - name: Sign and verify the internal iPhone build, then upload only when requested
+        if: (inputs.testflight || inputs.check_signing) && !inputs.register_app_id
         env:
           BUNDLE_ID: ${{ vars.BUNDLE_ID || 'io.github.wangnanot.multimeter' }}
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
@@ -122,4 +127,6 @@ jobs:
           APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
           CERTIFICATE_PRIVATE_KEY: ${{ secrets.CERTIFICATE_PRIVATE_KEY }}
           CREATE_SIGNING: ${{ inputs.create_signing }}
+          CHECK_SIGNING: ${{ inputs.check_signing }}
+          UPLOAD_TESTFLIGHT: ${{ inputs.testflight }}
         run: bash ci/testflight.sh
