@@ -97,6 +97,15 @@ def confirm_exemption(api, build, answer):
         time.sleep(5)
 
 
+def verified_group_path(api, app, group, name):
+    path = "/betaGroups/" + identifier(group, "betaGroups")
+    attrs = api("GET", path)["attributes"]
+    require(attrs.get("name") == name and attrs.get("isInternalGroup") is True
+            and attrs.get("hasAccessToAllBuilds") is False and not attrs.get("publicLinkEnabled")
+            and identifier(api("GET", path + "/app"), "apps") == app, "Group is not private and app-specific.")
+    return path
+
+
 def prepare_group(api, app, build, name):
     print("Checking the private internal group.", flush=True)
     groups = api("GET", "/betaGroups", params={"filter[app]": app, "filter[name]": name, "limit": 2})
@@ -110,11 +119,7 @@ def prepare_group(api, app, build, name):
         })
     else:
         group = groups[0]
-    path = "/betaGroups/" + identifier(group, "betaGroups")
-    attrs = api("GET", path)["attributes"]
-    require(attrs.get("name") == name and attrs.get("isInternalGroup") is True
-            and attrs.get("hasAccessToAllBuilds") is False and not attrs.get("publicLinkEnabled")
-            and identifier(api("GET", path + "/app"), "apps") == app, "Group is not private and app-specific.")
+    path = verified_group_path(api, app, group, name)
     members = api("GET", path + "/relationships/betaTesters", params={"limit": 1})
     require(isinstance(members, list), "Unable to verify group membership.")
     endpoint = path + "/relationships/builds"
@@ -131,12 +136,15 @@ def prepare_group(api, app, build, name):
     print("Group has testers." if members else "Group has no testers.", flush=True)
 
 
-def main(env):
-    bundle = validate_target(env, PROJECT.read_text())
-    target = env.get("PREPARE_INTERNAL", "")
+def parse_target(target):
     match = re.fullmatch(r"([0-9]{1,10}(?:\.[0-9]{1,10}){0,2})/([0-9]{1,10}(?:\.[0-9]{1,10}){0,2})", target)
     require(match, "Enter one exact numeric version/build pair.")
-    version, number = match.groups()
+    return match.groups()
+
+
+def main(env):
+    bundle = validate_target(env, PROJECT.read_text())
+    version, number = parse_target(env.get("PREPARE_INTERNAL", ""))
     api = apple_api(env)
     app, build, answer = resolve_build(api, bundle, version, number)
     confirm_exemption(api, build, answer)

@@ -47,6 +47,10 @@ openssl genrsa -out meter-distribution.pem 2048
 
 确认可测试后，工作流准备仅含此构建的私有内部测试组，停用自动分发，不发送邀请。进入 App Store Connect 的「TestFlight → 内部测试」，选择对应的 iPhone 测试组并添加本人账号。若只需查询状态，请仅使用 **Check a TestFlight build number only**。
 
+### 仅邀请账户持有人
+
+确认要向账户持有人发送 TestFlight 邀请后，可在手动工作流中只填写 **Invite ONLY the account holder** 的版本和构建号，例如 `0.1.0/12.2`。这个操作只使用已建立的私有组并核实构建，要求 Apple 团队中只有一个账户持有人。工作流不会在日志中显示邮箱或账户资料，已获邀的成员无需再次邀请。使用受邀账号在 iPhone 打开 Apple 的邀请，进入 TestFlight 安装即可。
+
 ## 建议的真机检查
 
 - 使用低压、已知读数的来源。核对显示值、单位、正负号、保持和相对基准。
