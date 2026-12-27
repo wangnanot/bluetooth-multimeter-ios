@@ -1,0 +1,178 @@
+import Foundation
+
+final class TestRadio: Radio {
+  var event: ((RadioEvent) -> Void)?
+  var calls: [Data] = []
+  var selected: UUID?
+  func scan() {}
+  func connect(_ id: UUID) { selected = id }
+  func disconnect() { selected = nil }
+  func set(_ data: Data) { calls.append(data) }
+  func send(_ bytes: [UInt8]) { event?(.bytes(Data(bytes))) }
+}
+
+var checks = 0
+func check(_ ok: @autoclosure () -> Bool, _ name: String, line: Int = #line) {
+  guard ok() else { fatalError("FAIL at \(line): \(name)") }
+  checks += 1
+}
+let sample: [UInt8] = [1, 1, 2, 1, 0, 0, 72, 65, 86]
+let decoded = MeterProtocol.decode(Data(sample))!
+check(decoded.point.value == 12.5 && decoded.battery == 86, "LE float32")
+check(decoded.setting == Setting() && decoded.scale.name == "20 V", "automatic")
+check(MeterProtocol.encode(Setting(mode: .acV, manual: 3)) == Data([1, 2, 3]), "write range")
+check(MeterProtocol.encode(Setting(mode: .dcA, manual: 4)) == nil, "no invalid range")
+let openCircuit = MeterProtocol.decode(Data([1, 6, 0, 3, 0, 0, 0, 0, 255]))!
+check(openCircuit.point.value == nil && openCircuit.battery == nil, "overload")
+check(MeterProtocol.decode(Data(sample[1...])) == nil, "short")
+for (index, value) in [(0, 2), (1, 11), (2, 99), (3, 4), (7, 66), (8, 101)] {
+  var bad = sample
+  bad[index] = UInt8(value)
+  check(MeterProtocol.decode(Data(bad)) == nil, "invalid field \(index)")
+}
+for mode in Mode.allCases {
+  check(mode.function.mode(ac: mode.ac) == mode, "mode mapping")
+  var simulator = Simulator()
+  simulator.setting = Setting(mode: mode)
+  let reading = simulator.next(Date())
+  check(reading.point.value != nil, "auto range")
+  for (index, r) in mode.scales.enumerated() {
+    let request = Setting(mode: mode, manual: index)
+    let bytes = MeterProtocol.encode(request)!
+    check(bytes == Data([1, mode.rawValue, UInt8(index)]), "command")
+    var data = Data([1, mode.rawValue, UInt8(index), 0])
+    var raw = Float(r.full * 0.72).bitPattern.littleEndian
+    withUnsafeBytes(of: &raw) { data.append(contentsOf: $0) }
+    data.append(75)
+    let packet = MeterProtocol.decode(data)!
+    check(packet.scale == r && packet.setting == request, "reported setting")
+    check(abs(packet.point.value! / r.full - 0.72) < 0.0001, "base unit")
+  }
+}
+let f = Mode.temperature.scales[0].display(fahrenheit: true)
+check(
+  f.convert(0) == 32 && f.convert(100) == 212 && f.convert(25, reference: 20) == 9,
+  "temperature difference")
+check(Statistics([openCircuit.point]) == nil, "skip OL")
+let key = "MeterTests." + UUID().uuidString
+let folder = FileManager.default.temporaryDirectory.appendingPathComponent(key)
+let archive = Archive(root: folder)
+let defaults = UserDefaults(suiteName: key)!
+defer {
+  defaults.removePersistentDomain(forName: key)
+  try? FileManager.default.removeItem(at: folder)
+}
+let radio = TestRadio()
+let model = MeterStore(radio: radio, archive: archive, preferences: defaults)
+check(model.source == .demo && model.samples.count == 121, "initial history")
+check(model.canConfigure && model.status == "演示数据", "demo is distinct from a connected device")
+check(model.window(seconds: 20).count == 41, "include both endpoints in 20 s window")
+check(model.window(seconds: 60).count == 121, "one minute of initial data")
+model.hold()
+let held = model.value
+let heldWindow = model.window(seconds: 20)
+model.tick(Date())
+check(held == model.value && model.held, "hold")
+check(
+  model.window(seconds: 20).first?.time == heldWindow.first?.time, "held statistics stay anchored")
+check(model.status == "演示数据 · 已保持", "keep source while holding")
+model.record()
+check(model.history.count == 1 && model.recording == nil, "snapshot")
+model.hold()
+model.relative()
+check(model.value == 0 && model.samples.count == 1, "relative")
+model.request(.init(mode: .dcV, manual: 0))
+check(model.value == nil && model.reference == nil, "out of range")
+model.hold()
+check(model.status == "演示数据 · 已保持 · 超出量程", "overload is not hidden by hold")
+model.demo()
+model.changeInterval(1)
+model.record()
+check(
+  !model.canConfigure && model.controlsLocked && model.status.contains("记录中"), "recording locks")
+let t = Date()
+for step in 1...6 { model.tick(t.addingTimeInterval(Double(step) * 0.5)) }
+check(model.recording?.samples.count == 4, "log interval")
+model.request(.init(mode: .acV))
+check(model.mode == .dcV, "no change during logging")
+model.record()
+let saved = try archive.load()
+check(
+  saved.count == 2 && saved.contains { $0.samples.count == 4 && $0.csv().contains("演示,直流电压") },
+  "CSV and persistence")
+model.remove(saved[0])
+let remaining = try archive.load()
+check(remaining.count == 1, "delete")
+model.scan()
+check(model.reading == nil && model.source == .scanning, "no stale demo")
+check(model.window(seconds: 300).isEmpty && !model.canConfigure, "clear history on device change")
+let nearby = Nearby(id: UUID(), name: "Lab", rssi: -56)
+radio.event?(.found(nearby))
+model.connect(nearby)
+check(radio.selected == nearby.id, "pair")
+radio.event?(.connected("Lab", writable: true))
+check(radio.calls.isEmpty, "no initial write")
+check(
+  !model.canConfigure && model.status == "等待读数", "wait for first reading before enabling controls")
+radio.send(sample)
+check(model.value == 12.5 && model.source == .live, "real packet")
+model.relative()
+model.hold()
+radio.send([1, 1, 2, 1, 0, 0, 92, 65, 85])
+check(model.status == "已保持 · 相对值" && model.referenceText == "基准 12.500 V", "frozen reference")
+check(model.value == 0 && model.window(seconds: 20).count == 1, "hold delta zero")
+model.hold()
+check(model.value == 1.25 && model.window(seconds: 20).last?.value == 1.25, "resume delta")
+model.relative()
+radio.send(sample)
+model.hold()
+radio.send([1, 1, 2, 1, 0, 0, 72, 193, 85])
+check(model.value == 12.5, "held sample remains visible")
+model.hold()
+check(model.value == -12.5, "latest valid sample replaces held value on release")
+let voltage = Mode.dcV.scales[2]
+let improved = voltage.preservingResolution(of: Mode.dcV.scales[0])
+check(improved.format(0.00012) == "0.00012", "120 microvolts preserved in volts")
+let resistance = Mode.resistance.scales[5].preservingResolution(of: Mode.resistance.scales[0])
+check(resistance.format(resistance.convert(0.02)) == "0.00000002", "ohms preserved in megohms")
+model.request(.init(mode: .dcA))
+check(radio.calls.last == Data([1, 3, 255]) && model.mode == .dcV, "pending command")
+check(!model.canConfigure && model.controlsLocked, "pending configuration locks controls")
+radio.send([1, 3, 3, 1, 0, 0, 160, 63, 100])
+check(model.mode == .dcA && model.pending == nil && model.value == 1.25, "confirmed")
+model.request(.init(mode: .dcV))
+radio.event?(.writeFailed)
+check(model.pending == nil && model.mode == .dcA, "rejected")
+model.request(.init(mode: .dcV))
+model.tick(Date().addingTimeInterval(3.2))
+check(model.pending == nil && model.mode == .dcA, "timeout")
+model.record()
+radio.event?(.disconnected("测试断连"))
+check(
+  model.reading == nil && model.recording == nil && model.history.first?.demonstration == false,
+  "disconnect saves")
+model.scan()
+model.connect(nearby)
+radio.event?(.connected("Lab", writable: false))
+radio.send(sample)
+check(
+  model.isReadOnly && !model.canConfigure && !model.controlsLocked, "read-only allows local actions"
+)
+let writes = radio.calls.count
+model.request(.init(mode: .acV))
+check(radio.calls.count == writes, "read only")
+radio.send([1, 6, 0, 1, 0, 0, 72, 66, 80])
+model.relative()
+check(model.value == 0 && model.status == "相对值 · 未导通", "continuity depends on raw resistance")
+radio.send([1, 6, 0, 3, 0, 0, 0, 0, 80])
+check(model.status == "相对值 · 开路", "open circuit and relative mode coexist")
+model.hold()
+model.tick(Date().addingTimeInterval(4.5))
+check(
+  model.source == .offline && model.reading == nil && !model.held,
+  "stale display cleared even in HOLD")
+let again = MeterStore(radio: TestRadio(), archive: archive, preferences: defaults)
+check(again.source == .offline, "no automatic fallback to demo")
+print(
+  "PASS \(checks) Swift checks: protocol, simulator, range, relative value, logging, CSV and radio lifecycle"
+)
