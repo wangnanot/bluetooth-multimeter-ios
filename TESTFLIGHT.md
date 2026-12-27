@@ -38,7 +38,7 @@ openssl genrsa -out meter-distribution.pem 2048
 
 1. 在 **Actions → iOS → Run workflow** 选择 `main`，关闭注册和仅检查签名两个选项，勾选 **Upload this build for internal TestFlight testing**。使用云签名或允许创建缺失的手动签名材料时，额外勾选 **Allow creating a missing distribution certificate and provisioning profile**。创建证书会占用团队配额。流程不撤销现有证书。如已达到上限，请联系团队管理员。
 2. 工作流通过开源 Codemagic CLI 调用 Apple API，确认 App 记录与 Bundle ID 匹配，获取签名材料并检查描述文件。Xcode 归档后将仅限内部测试的构建上传至 App Store Connect。构建号为工作流运行序号加重试序号。请使用最新一次运行，避免重跑过旧的版本。
-3. 等待 Apple 处理构建。如出现出口合规问题，请根据实际 App 功能如实回答。在「TestFlight → 内部测试」创建组，添加有权访问该 App 的团队账号和相应构建。此流程不发起外部测试审核，也不提交 App Store 上架。
+3. 等待 Apple 处理构建。要查询进度，在 **Run workflow** 取消全部勾选，仅在 **Check a TestFlight build number only** 填写上传日志中的构建号，例如 `12.1`。工作流只读取对应 iOS 构建的处理状态和内部测试状态，最多等候约 12 分钟。可重复查询，不会重新上传。若出现 `MISSING_EXPORT_COMPLIANCE`，请在 App Store Connect 根据实际 App 功能如实回答。显示 `READY_FOR_BETA_TESTING` 后，在「TestFlight → 内部测试」创建组，添加有权访问该 App 的团队账号和相应构建。此流程不发起外部测试审核，也不提交 App Store 上架。
 4. 在 iPhone 安装 [TestFlight](https://apps.apple.com/app/testflight/id899247664)，使用受邀账号接受邀请并安装。打开后默认显示演示数据。点击「连接万用表」搜索使用本项目 BLE 协议的外设。确认已显示实际设备名并收到数据后再测试。
 
 ## 建议的真机检查

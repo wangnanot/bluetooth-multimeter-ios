@@ -27,6 +27,11 @@ on:
         type: boolean
         required: true
         default: false
+      status_build:
+        description: "Check a TestFlight build number only (e.g. 12.1). Leave empty for all other operations."
+        type: string
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -34,7 +39,7 @@ permissions:
 jobs:
   check_environment:
     name: Check TestFlight deployment rules
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (inputs.register_app_id || inputs.check_signing || inputs.testflight)
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (inputs.register_app_id || inputs.check_signing || inputs.testflight || inputs.status_build != '')
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:
@@ -65,9 +70,9 @@ jobs:
           echo "Verified the testflight environment and main-only deployment rule."
 
   compile:
-    # App ID registration uses Apple's REST API and has no Xcode dependency.
-    name: ${{ inputs.register_app_id && 'Test App ID registration' || 'Compile for iPhone' }}
-    runs-on: ${{ inputs.register_app_id && 'ubuntu-latest' || 'macos-26' }}
+    # Registration and TestFlight status checks only use the App Store Connect API.
+    name: ${{ (inputs.register_app_id || inputs.status_build != '') && 'Test Apple API scripts' || 'Compile for iPhone' }}
+    runs-on: ${{ (inputs.register_app_id || inputs.status_build != '') && 'ubuntu-latest' || 'macos-26' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -76,7 +81,7 @@ jobs:
       - name: Test the Apple workflow scripts
         run: python3 -m unittest discover -s Tests -p 'test_*.py'
       - name: Test the meter and build the unsigned iOS target
-        if: ${{ !inputs.register_app_id }}
+        if: ${{ !inputs.register_app_id && inputs.status_build == '' }}
         run: |
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
@@ -86,10 +91,13 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/Unsigned" CODE_SIGNING_ALLOWED=NO build
 
   testflight:
-    name: ${{ inputs.register_app_id && 'Register iOS App ID' || inputs.check_signing && 'Check iOS distribution signing' || 'Upload to TestFlight' }}
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (inputs.register_app_id || inputs.check_signing || inputs.testflight) && needs.check_environment.result == 'success'
+    name: ${{ inputs.status_build != '' && 'Check TestFlight build status' || inputs.register_app_id && 'Register iOS App ID' || inputs.check_signing && 'Check iOS distribution signing' || 'Upload to TestFlight' }}
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      (inputs.register_app_id || inputs.check_signing || inputs.testflight || inputs.status_build != '') &&
+      needs.check_environment.result == 'success'
     needs: [compile, check_environment]
-    runs-on: ${{ inputs.register_app_id && 'ubuntu-latest' || 'macos-26' }}
+    runs-on: ${{ (inputs.register_app_id || inputs.status_build != '') && 'ubuntu-latest' || 'macos-26' }}
     timeout-minutes: 35
     environment: testflight
     concurrency:
@@ -97,9 +105,12 @@ jobs:
       cancel-in-progress: false
     steps:
       - name: Reject ambiguous release options
-        if: (inputs.register_app_id && (inputs.check_signing || inputs.testflight || inputs.create_signing)) || (inputs.check_signing && inputs.testflight)
+        if: >-
+          (inputs.status_build != '' && (inputs.register_app_id || inputs.check_signing || inputs.testflight || inputs.create_signing)) ||
+          (inputs.register_app_id && (inputs.check_signing || inputs.testflight || inputs.create_signing)) ||
+          (inputs.check_signing && inputs.testflight)
         run: |
-          echo "Choose one operation. Registration does not support signing."
+          echo "Choose one operation. Registration and status checks do not support signing."
           exit 1
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -110,8 +121,17 @@ jobs:
           "$RUNNER_TEMP/signing-tools/bin/python" -m pip install --only-binary=:all: \
             'codemagic-cli-tools==0.73.4'
           echo "$RUNNER_TEMP/signing-tools/bin" >> "$GITHUB_PATH"
+      - name: Check processing and internal TestFlight availability
+        if: inputs.status_build != ''
+        env:
+          STATUS_BUILD: ${{ inputs.status_build }}
+          BUNDLE_ID: ${{ vars.BUNDLE_ID || 'io.github.wangnanot.multimeter' }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_KEY_IDENTIFIER: ${{ secrets.APP_STORE_CONNECT_KEY_IDENTIFIER }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+        run: python3 ci/testflight_status.py
       - name: Register or verify the explicit iOS App ID
-        if: inputs.register_app_id
+        if: inputs.register_app_id && inputs.status_build == ''
         env:
           BUNDLE_ID: ${{ vars.BUNDLE_ID || 'io.github.wangnanot.multimeter' }}
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
@@ -119,7 +139,7 @@ jobs:
           APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
         run: python3 ci/apple_app.py register
       - name: Sign and verify the internal iPhone build, then upload only when requested
-        if: (inputs.testflight || inputs.check_signing) && !inputs.register_app_id
+        if: (inputs.testflight || inputs.check_signing) && !inputs.register_app_id && inputs.status_build == ''
         env:
           BUNDLE_ID: ${{ vars.BUNDLE_ID || 'io.github.wangnanot.multimeter' }}
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
