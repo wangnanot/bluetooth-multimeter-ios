@@ -34,19 +34,10 @@ cleanup() {
 trap cleanup EXIT
 mkdir "$work/profiles" "$work/certs"
 
-# Read-only preflight. The App Store Connect app must already exist, even on the first upload.
-app-store-connect apps list --json --log-stream stderr --bundle-id-identifier "$BUNDLE_ID" \
-  --strict-match-identifier > "$work/apps.json" 2> "$work/step.log" ||
-  fail "Unable to read the app. Check the App Store Connect team key and app access."
-python3 - "$work/apps.json" <<'PY'
-import json, sys
-with open(sys.argv[1]) as f:
-    apps = json.load(f)
-if not isinstance(apps, list) or len(apps) != 1:
-    sys.exit("Expected one App Store Connect record matching BUNDLE_ID. Check the app and API key access.")
-PY
+# Confirm the exact app before consuming any distribution certificate quota.
+python3 ci/apple_app.py verify
 
-set -- fetch-signing-files "$BUNDLE_ID" --type IOS_APP_STORE --strict-match-identifier
+set -- fetch-signing-files "$BUNDLE_ID" --type IOS_APP_STORE --strict-match-identifier --disable-jwt-cache
 if [[ "${CREATE_SIGNING:-false}" == true ]]; then set -- "$@" --create; fi
 private_step "Signing files" app-store-connect "$@" --profiles-dir "$work/profiles" --certificates-dir "$work/certs"
 unset CERTIFICATE_PRIVATE_KEY

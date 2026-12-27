@@ -7,6 +7,11 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      register_app_id:
+        description: "Register the iOS App ID only (no signing or upload)"
+        type: boolean
+        required: true
+        default: false
       testflight:
         description: "Upload this build for internal TestFlight testing"
         type: boolean
@@ -34,15 +39,15 @@ jobs:
         run: |
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
-          python3 Tests/test_export.py
+          python3 -m unittest discover -s Tests -p 'test_*.py'
           sh Tests/run.sh
           xcodebuild -project Multimeter.xcodeproj -scheme Multimeter \
             -configuration Release -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/Unsigned" CODE_SIGNING_ALLOWED=NO build
 
   testflight:
-    name: Upload to TestFlight
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.testflight
+    name: ${{ inputs.register_app_id && 'Register iOS App ID' || 'Upload to TestFlight' }}
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (inputs.register_app_id || inputs.testflight)
     needs: compile
     runs-on: macos-26
     timeout-minutes: 35
@@ -51,6 +56,11 @@ jobs:
       group: ios-testflight
       cancel-in-progress: false
     steps:
+      - name: Reject ambiguous release options
+        if: inputs.register_app_id && (inputs.testflight || inputs.create_signing)
+        run: |
+          echo "Choose App ID registration alone. Run TestFlight separately after creating the app record."
+          exit 1
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
@@ -60,7 +70,16 @@ jobs:
           "$RUNNER_TEMP/signing-tools/bin/python" -m pip install --only-binary=:all: \
             'codemagic-cli-tools==0.73.4'
           echo "$RUNNER_TEMP/signing-tools/bin" >> "$GITHUB_PATH"
+      - name: Register or verify the explicit iOS App ID
+        if: inputs.register_app_id
+        env:
+          BUNDLE_ID: ${{ vars.BUNDLE_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_KEY_IDENTIFIER: ${{ secrets.APP_STORE_CONNECT_KEY_IDENTIFIER }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+        run: python3 ci/apple_app.py register
       - name: Sign the iPhone archive and upload the internal build
+        if: inputs.testflight && !inputs.register_app_id
         env:
           BUNDLE_ID: ${{ vars.BUNDLE_ID }}
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}

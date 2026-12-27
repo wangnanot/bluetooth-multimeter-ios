@@ -10,7 +10,7 @@
 
 1. 用 Xcode 16 或更高版本打开 `Multimeter.xcodeproj`，选择 `Multimeter` 方案。
 2. 预览界面时选择 iPhone 模拟器，按 ⌘R。首次启动使用演示设备，读数旁显示「演示数据」，仅真表上报电量时显示电池。
-3. 做蓝牙联调时连接真实 iPhone，在目标的 Signing & Capabilities 中选择自己的 Team。如签名提示标识符已被占用，将 `com.voltkit.meter` 改为自己的唯一 Bundle Identifier。选择该 iPhone 后运行，按系统提示完成信任与开发者模式设置。
+3. 做蓝牙联调时连接真实 iPhone，在目标的 Signing & Capabilities 中选择自己的 Team。项目使用 `io.github.wangnanot.multimeter`。自行分发的开发者请将 Debug 和 Release 的 Bundle Identifier 改为自己的唯一标识符。选择该 iPhone 后运行，按系统提示完成信任与开发者模式设置。
 4. 点右上角的「连接万用表」，选择「搜索蓝牙万用表」，允许访问蓝牙，选择附近的兼容外设。搜索仅匹配广播中含约定服务 UUID 的设备。
 
 ## 操作
