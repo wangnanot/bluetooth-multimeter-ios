@@ -1,8 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 mkdir -p "$RUNNER_TEMP/Images"
-xcrun simctl list devices available --json > "$RUNNER_TEMP/devices.json"
 if [[ "$1" == build ]]; then
+xcrun simctl list devices available --json > "$RUNNER_TEMP/devices.json"
 phone=$(python3 - "$RUNNER_TEMP/devices.json" <<'PY'
 import json,sys
 devices=json.load(open(sys.argv[1]))['devices']
@@ -18,6 +18,7 @@ sys.exit('No matching iPhone runtime')
 PY
 )
 echo "$phone" > "$RUNNER_TEMP/selected-simulator"
+xcrun simctl boot "$phone"
 else
   phone=$(cat "$RUNNER_TEMP/selected-simulator")
 fi
@@ -26,8 +27,17 @@ if [[ "$1" == build ]]; then
   xcodebuild -quiet "${args[@]}" ONLY_ACTIVE_ARCH=YES build-for-testing
   exit
 fi
-xcrun simctl bootstatus "$phone" -b > /dev/null
-xcrun simctl status_bar "$phone" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
+if [[ "$1" == launch ]]; then
+  mkdir -p "$RUNNER_TEMP/Launch"
+  xcrun simctl bootstatus "$phone" -b
+  xcrun simctl status_bar "$phone" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
+  xcrun simctl install "$phone" "$RUNNER_TEMP/Derived/Build/Products/Debug-iphonesimulator/Multimeter.app"
+  xcrun simctl launch "$phone" io.github.wangnanot.multimeter -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
+  sleep 12
+  xcrun simctl io "$phone" screenshot "$RUNNER_TEMP/Launch/Meter.png"
+  xcrun simctl terminate "$phone" io.github.wangnanot.multimeter
+  exit
+fi
 out="$RUNNER_TEMP/UITests.xcresult"
 code=0
 xcodebuild -quiet "${args[@]}" -resultBundlePath "$out" test-without-building || code=$?

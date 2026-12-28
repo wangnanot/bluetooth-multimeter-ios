@@ -10,14 +10,18 @@ permissions:
 jobs:
   compact:
     name: Compact iPhone layout
-    runs-on: macos-26
-    timeout-minutes: 16
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Build and inspect compact display, dark appearance and larger type
-        run: bash Tests/Simulator/compact.sh
+      - name: Prepare a compact iPhone
+        run: bash Tests/Simulator/compact.sh build
+      - name: Inspect compact display, dark appearance and larger type
+        run: bash Tests/Simulator/compact.sh capture
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
@@ -28,7 +32,7 @@ jobs:
   simulator:
     name: iPhone simulator and interaction tests
     runs-on: macos-26-intel
-    timeout-minutes: 24
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -40,6 +44,14 @@ jobs:
           sh Tests/run.sh
       - name: Build iPhone app and native UI tests
         run: bash Tests/Simulator/run.sh build
+      - name: Boot iPhone and launch the meter
+        run: bash Tests/Simulator/run.sh launch
+      - name: Save first launch before interaction tests
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: iPhone-launch
+          path: ${{ runner.temp }}/Launch
+          retention-days: 7
       - name: Run native UI tests and capture screens
         run: bash Tests/Simulator/run.sh test
       - name: Archive simulator captures
