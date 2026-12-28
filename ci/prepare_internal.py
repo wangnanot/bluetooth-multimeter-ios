@@ -42,6 +42,61 @@ def identifier(row, kind):
     return row["id"]
 
 
+def account_holder(api):
+    print("Checking the Apple account holder.", flush=True)
+    users = api("GET", "/users", params={
+        "filter[roles]": "ACCOUNT_HOLDER", "fields[users]": "username,roles", "limit": 2,
+    })
+    require(len(users) == 1 and users[0].get("type") == "users"
+            and "ACCOUNT_HOLDER" in users[0]["attributes"].get("roles", []),
+            "No unique Apple account holder.")
+    address = users[0]["attributes"].get("username")
+    require(isinstance(address, str) and re.fullmatch(r"[^,\s@]+@[^,\s@]+\.[^,\s@]+", address),
+            "The account holder does not have a usable email address.")
+    print("Verified one account holder.", flush=True)
+    return address
+
+
+def verify_audience(api, app, build, address, *, assigned=False):
+    """Check individual assignments, build groups and automatic distribution, read-only."""
+    account = api("GET", "/betaTesters", params={
+        "filter[email]": address, "fields[betaTesters]": "email", "limit": 2,
+    })
+    require(len(account) <= 1 and (not account or
+            account[0]["attributes"]["email"].casefold() == address.casefold()),
+            "Unverified tester identity.")
+    holder = identifier(account[0], "betaTesters") if account else None
+    # Request identifiers only. An unrelated group for another build is out of scope.
+    fields = {"fields[betaGroups]": "isInternalGroup,publicLinkEnabled,hasAccessToAllBuilds",
+              "filter[app]": app, "limit": 200}
+    groups = set()
+    for linked in (True, False):
+        selector = {"filter[builds]": build} if linked else {"filter[isInternalGroup]": "true"}
+        rows = api("GET", "/betaGroups", params={**fields, **selector})
+        require(isinstance(rows, list) and len(rows) < fields["limit"], "Incomplete group listing.")
+        for row in rows:
+            attrs = row["attributes"]
+            if not linked and attrs.get("hasAccessToAllBuilds") is False:
+                continue
+            require(attrs.get("isInternalGroup") is True and not attrs.get("publicLinkEnabled"),
+                    "Unexpected distribution group.")
+            groups.add(identifier(row, "betaGroups"))
+    paths = [f"/builds/{build}/relationships/individualTesters"]
+    paths.extend(f"/betaGroups/{group}/relationships/betaTesters" for group in sorted(groups))
+    audience = set()
+    for path in paths:
+        members = api("GET", path, params={"limit": 2})
+        require(isinstance(members, list) and len(members) <= 1,
+                "More than one tester may access the build.")
+        audience.update(identifier(row, "betaTesters") for row in members)
+    require(not audience or audience == {holder}, "Another tester may access this build.")
+    if assigned:
+        require(audience == {holder}, "Waiting for Apple to confirm build access.")
+        print("Verified only the account holder can test this build.", flush=True)
+    else:
+        print("Verified no other testers have build access.", flush=True)
+
+
 def resolve_build(api, bundle, version, number):
     app = lookup("apps", bundle)
     require(app and app["id"].isdigit(), "Matching App Store Connect app not found.")
@@ -147,6 +202,7 @@ def main(env):
     version, number = parse_target(env.get("PREPARE_INTERNAL", ""))
     api = apple_api(env)
     app, build, answer = resolve_build(api, bundle, version, number)
+    verify_audience(api, app, build, account_holder(api))
     confirm_exemption(api, build, answer)
     prepare_group(api, app, build, f"iPhone {version} ({number})")
 

@@ -1,26 +1,10 @@
 """Invite just the Apple account holder to an existing single-build internal group."""
 import os
-import re
 import time
 
 from apple_app import PROJECT, validate_target
-from prepare_internal import (apple_api, beta_state, identifier, parse_target, require,
-                              resolve_build, verified_group_path)
-
-
-def account_holder(api):
-    print("Checking the Apple account holder.", flush=True)
-    users = api("GET", "/users", params={
-        "filter[roles]": "ACCOUNT_HOLDER", "fields[users]": "username,roles", "limit": 2,
-    })
-    require(len(users) == 1 and users[0].get("type") == "users"
-            and "ACCOUNT_HOLDER" in users[0]["attributes"].get("roles", []),
-            "No unique Apple account holder.")
-    address = users[0]["attributes"].get("username")
-    require(isinstance(address, str) and re.fullmatch(r"[^,\s@]+@[^,\s@]+\.[^,\s@]+", address),
-            "The account holder does not have a usable email address.")
-    print("Verified one account holder.", flush=True)
-    return address
+from prepare_internal import (account_holder, apple_api, beta_state, identifier, parse_target,
+                              require, resolve_build, verified_group_path, verify_audience)
 
 
 def private_group(api, app, build, name):
@@ -106,7 +90,10 @@ def main(env):
     require(answer is False and beta_state(api, build) in ("READY_FOR_BETA_TESTING", "IN_BETA_TESTING"),
             "The approved internal build is not ready.")
     group = private_group(api, app, build, f"iPhone {version} ({number})")
-    invite(api, app, group, account_holder(api))
+    address = account_holder(api)
+    verify_audience(api, app, build, address)
+    invite(api, app, group, address)
+    verify_audience(api, app, build, address, assigned=True)
     print(f"Internal testing state {beta_state(api, build)}", flush=True)
 
 
