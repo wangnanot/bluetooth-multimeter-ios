@@ -19,6 +19,7 @@ device=$(cat "$RUNNER_TEMP/selected-simulator")
 xcrun simctl boot "$device"
 xcrun simctl install "$device" "$RUNNER_TEMP/SmallBuild/Build/Products/Debug-iphonesimulator/Multimeter.app"
 xcrun simctl status_bar "$device" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
+xcrun simctl launch "$device" io.github.wangnanot.multimeter -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
 for variant in light dark large; do
   if [ "$variant" = large ]; then
     xcrun simctl ui "$device" content_size accessibility-large
@@ -26,7 +27,12 @@ for variant in light dark large; do
   else
     xcrun simctl ui "$device" appearance "$variant"
   fi
-  xcrun simctl launch --terminate-running-process "$device" io.github.wangnanot.multimeter -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
-  sleep 12
-  xcrun simctl io "$device" screenshot "$RUNNER_TEMP/Small/compact-$variant.png"
+  # Slow hosts can still be displaying the launch screen after the process starts.
+  file="$RUNNER_TEMP/Small/compact-$variant.png"
+  for attempt in {1..12}; do
+    sleep 6
+    xcrun simctl io "$device" screenshot "$file"
+    if [[ $(stat -f%z "$file") -gt 50000 ]]; then break; fi
+  done
+  [[ $(stat -f%z "$file") -gt 50000 ]] || exit 1
 done

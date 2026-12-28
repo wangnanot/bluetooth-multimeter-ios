@@ -94,22 +94,24 @@ struct MeasureView: View {
     GeometryReader { proxy in
       let wide = proxy.size.width > 600 && !typeSize.isAccessibilitySize
       let height = proxy.size.height
+      let compact = height < 585 || typeSize.isAccessibilitySize
       let samples = meter.window(seconds: seconds)
       ScrollView {
         if wide {
           HStack(spacing: 30) {
-            readout
-            trend(samples, height: min(260, max(92, height - 152)))
+            readout(compact: true)
+            trend(samples, height: min(260, max(88, height - 128)), compact: true)
           }
           .padding(.horizontal, 22)
           .frame(minHeight: height)
         } else {
           VStack(spacing: 0) {
-            Spacer(minLength: 8)
-            readout
-            Spacer(minLength: 22)
-            trend(samples, height: min(300, max(110, height * 0.275)))
-            Spacer(minLength: 15)
+            Spacer(minLength: compact ? 4 : 8)
+            readout(compact: compact)
+            Spacer(minLength: compact ? 8 : 22)
+            let plotHeight = compact ? max(96, min(140, height - 400)) : min(300, height * 0.275)
+            trend(samples, height: plotHeight, compact: compact)
+            Spacer(minLength: compact ? 10 : 15)
           }
           .padding(.horizontal, 22)
           .frame(maxWidth: 620, minHeight: height)
@@ -120,7 +122,7 @@ struct MeasureView: View {
     }
   }
 
-  private var readout: some View {
+  private func readout(compact: Bool) -> some View {
     VStack(spacing: 0) {
       if meter.canConfigure {
         Menu {
@@ -140,7 +142,7 @@ struct MeasureView: View {
       }
 
       Button { expanded = true } label: {
-        Digits(pointSize: 100)
+        Digits(pointSize: compact ? 84 : 100)
           .frame(maxWidth: .infinity)
           .contentShape(Rectangle())
       }
@@ -155,7 +157,7 @@ struct MeasureView: View {
         }
         Button("放大读数", systemImage: "arrow.up.left.and.arrow.down.right") { expanded = true }
       }
-      .padding(.bottom, 12)
+      .padding(.bottom, compact ? 4 : 12)
       RangeStrip(scale: meter.scale, value: meter.value,
                  symmetric: meter.reference != nil || meter.samples.contains { ($0.value ?? 0) < 0 })
         .padding(.horizontal, 5)
@@ -226,8 +228,8 @@ struct MeasureView: View {
     else if meter.source == .live { proposed = setting }
   }
 
-  private func trend(_ samples: [Sample], height: CGFloat) -> some View {
-    VStack(spacing: 16) {
+  private func trend(_ samples: [Sample], height: CGFloat, compact: Bool) -> some View {
+    VStack(spacing: compact ? 10 : 16) {
       let layout = typeSize >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout())
       layout {
         if let log = meter.recording {

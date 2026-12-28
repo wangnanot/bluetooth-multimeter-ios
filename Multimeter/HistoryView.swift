@@ -57,6 +57,7 @@ struct HistoryView: View {
         Section {
           ForEach(sections[day] ?? []) { log in
             NavigationLink { LogDetail(log: log) } label: { EntryLabel(log: log) }
+              .accessibilityIdentifier(log.samples.count > 1 ? "savedRecording" : "savedReading")
               .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 Button("删除", systemImage: "trash", role: .destructive) { removal = log }
               }
@@ -156,6 +157,7 @@ private struct LogDetail: View {
           NavigationLink { SamplesView(log: log) } label: {
             LabeledContent("全部读数", value: String(log.samples.count))
           }
+          .accessibilityIdentifier("allSamples")
         }
       }
       Section { ExportAction(log: log) }

@@ -60,10 +60,18 @@ final class MeterUITests: XCTestCase {
     capture("07-recording")
     tap("record", "停止")
     tap("journal", "历史记录")
+    let rows = app.descendants(matching: .any)
+    XCTAssertTrue(rows.matching(identifier: "savedReading").firstMatch.waitForExistence(timeout: 8))
+    let recording = rows.matching(identifier: "savedRecording").firstMatch
+    XCTAssertTrue(recording.waitForExistence(timeout: 8))
     capture("08-history")
-    XCTAssertTrue(app.cells.firstMatch.waitForExistence(timeout: 6))
-    app.cells.firstMatch.tap()
+    recording.tap()
+    let samples = rows.matching(identifier: "allSamples").firstMatch
+    XCTAssertTrue(samples.waitForExistence(timeout: 10))
     capture("09-detail")
+    samples.tap()
+    XCTAssertTrue(app.navigationBars["全部读数"].waitForExistence(timeout: 10))
+    capture("17-samples")
   }
 
   func testMode() {
