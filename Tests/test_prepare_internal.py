@@ -68,11 +68,13 @@ class InternalTests(unittest.TestCase):
         holder = {"type": "betaTesters", "id": "holder", "attributes": {"email": address}}
         automatic = {**self.group, "id": "auto", "attributes": {
             "isInternalGroup": True, "hasAccessToAllBuilds": True}}
-        api = Mock(side_effect=[[holder], [self.group], [automatic, self.group], [], [holder], [holder]])
+        other = {"type": "betaTesters", "id": "other"}
+        api = Mock(side_effect=[[holder], [holder, other], [self.group], [automatic, self.group],
+                                [], [holder], [holder]])
         internal.verify_audience(api, "100", "test-id", address, assigned=True)
-        self.assertEqual(api.call_args_list[1].kwargs["params"]["filter[builds]"], "test-id")
-        self.assertEqual(api.call_args_list[2].kwargs["params"]["filter[app]"], "100")
-        self.assertEqual([x.args[1] for x in api.call_args_list[3:]], [
+        self.assertEqual(api.call_args_list[2].kwargs["params"]["filter[builds]"], "test-id")
+        self.assertEqual(api.call_args_list[3].kwargs["params"]["filter[app]"], "100")
+        self.assertEqual([x.args[1] for x in api.call_args_list[4:]], [
             "/builds/test-id/relationships/individualTesters",
             "/betaGroups/auto/relationships/betaTesters", "/betaGroups/group/relationships/betaTesters"])
         self.assertTrue(all(x.args[0] == "GET" for x in api.call_args_list))
@@ -85,19 +87,28 @@ class InternalTests(unittest.TestCase):
             "isInternalGroup": True, "hasAccessToAllBuilds": True}}
         for assignments in (([other], [], []), ([], [other], []), ([], [], [other]),
                             ([], [], [holder, other])):
-            api = Mock(side_effect=[[holder], [self.group], [automatic], *assignments])
+            api = Mock(side_effect=[[holder], [holder, other], [self.group], [automatic], *assignments])
             with self.assertRaises(SystemExit):
                 internal.verify_audience(api, "100", "test-id", address)
             self.assertTrue(all(x.args[0] == "GET" for x in api.call_args_list))
 
     def test_empty_audience_allowed_only_before_assignment(self):
-        # A manually managed group for a different release does not grant access.
-        api = Mock(side_effect=[[], [], [self.group], []])
+        api = Mock(side_effect=[[], []])
         internal.verify_audience(api, "100", "test-id", "holder@example.invalid")
-        self.assertEqual(api.call_count, 4)
+        self.assertEqual(api.call_count, 2)
         with self.assertRaises(SystemExit):
-            internal.verify_audience(Mock(side_effect=[[], [], [], []]), "100", "test-id",
+            internal.verify_audience(Mock(side_effect=[[], []]), "100", "test-id",
                                      "holder@example.invalid", assigned=True)
+
+    def test_app_exclusively_has_the_expected_tester(self):
+        address = "owner@example.invalid"
+        holder = {"type": "betaTesters", "id": "holder", "attributes": {"email": address}}
+        api = Mock(side_effect=[[holder], [{"type": "betaTesters", "id": "holder"}]])
+        internal.verify_audience(api, "100", "test-id", address, assigned=True)
+        self.assertEqual(api.call_count, 2)
+        self.assertEqual(api.call_args.kwargs["params"], {
+            "filter[apps]": "100", "fields[betaTesters]": "state", "limit": 2})
+        self.assertTrue(all(x.args[0] == "GET" for x in api.call_args_list))
 
     def test_scope_group_to_one_build(self):
         api = Mock(side_effect=[[], self.group, self.group, self.app, [], [], None, [self.build]])

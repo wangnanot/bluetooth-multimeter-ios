@@ -58,25 +58,48 @@ def account_holder(api):
 
 
 def verify_audience(api, app, build, address, *, assigned=False):
-    """Check individual assignments, build groups and automatic distribution, read-only."""
+    """Verify the whole app's tester pool, narrowing to the build for shared apps."""
+    print("Checking the app tester list.", flush=True)
     account = api("GET", "/betaTesters", params={
-        "filter[email]": address, "fields[betaTesters]": "email", "limit": 2,
+        "filter[email]": address, "fields[betaTesters]": "email,state", "limit": 2,
     })
     require(len(account) <= 1 and (not account or
             account[0]["attributes"]["email"].casefold() == address.casefold()),
             "Unverified tester identity.")
     holder = identifier(account[0], "betaTesters") if account else None
-    # Request identifiers only. An unrelated group for another build is out of scope.
-    fields = {"fields[betaGroups]": "isInternalGroup,publicLinkEnabled,hasAccessToAllBuilds",
-              "filter[app]": app, "limit": 200}
+    # A single matching tester for the entire app also covers automatic groups.
+    # Do not request addresses for other testers. Two results distinguish a shared app.
+    testers = api("GET", "/betaTesters", params={
+        "filter[apps]": app, "fields[betaTesters]": "state", "limit": 2,
+    })
+    require(isinstance(testers, list), "Missing tester list.")
+    if len(testers) <= 1 and (not testers or identifier(testers[0], "betaTesters") == holder):
+        audience = {holder} if testers else set()
+        if testers:
+            print("Verified the account holder is the only tester of this app.", flush=True)
+    else:
+        audience = build_testers(api, app, build)
+    require(not audience or audience == {holder}, "Another tester may access this build.")
+    if assigned:
+        require(audience == {holder}, "Waiting for Apple to confirm build access.")
+        print("Verified only the account holder can test this build.", flush=True)
+    else:
+        print("Verified no other testers have build access.", flush=True)
+
+
+def build_testers(api, app, build):
+    """Existing testers on unrelated builds must not prevent a private distribution."""
+    print("Checking per-build and automatic group memberships.", flush=True)
+    fields = {"limit": 200}
     groups = set()
     for linked in (True, False):
-        selector = {"filter[builds]": build} if linked else {"filter[isInternalGroup]": "true"}
+        selector = {"filter[builds]": build} if linked else {"filter[app]": app}
         rows = api("GET", "/betaGroups", params={**fields, **selector})
         require(isinstance(rows, list) and len(rows) < fields["limit"], "Incomplete group listing.")
         for row in rows:
             attrs = row["attributes"]
-            if not linked and attrs.get("hasAccessToAllBuilds") is False:
+            if not linked and (attrs.get("isInternalGroup") is False or
+                               attrs.get("hasAccessToAllBuilds") is False):
                 continue
             require(attrs.get("isInternalGroup") is True and not attrs.get("publicLinkEnabled"),
                     "Unexpected distribution group.")
@@ -89,12 +112,7 @@ def verify_audience(api, app, build, address, *, assigned=False):
         require(isinstance(members, list) and len(members) <= 1,
                 "More than one tester may access the build.")
         audience.update(identifier(row, "betaTesters") for row in members)
-    require(not audience or audience == {holder}, "Another tester may access this build.")
-    if assigned:
-        require(audience == {holder}, "Waiting for Apple to confirm build access.")
-        print("Verified only the account holder can test this build.", flush=True)
-    else:
-        print("Verified no other testers have build access.", flush=True)
+    return audience
 
 
 def resolve_build(api, bundle, version, number):
