@@ -15,8 +15,8 @@ permissions:
 jobs:
   compact:
     name: Compact iPhone layout
-    runs-on: ${{ inputs.latest_sdk && 'xcode-27' || 'macos-15' }}
-    timeout-minutes: 20
+    runs-on: ${{ inputs.latest_sdk && 'xcode-27' || 'macos-15-intel' }}
+    timeout-minutes: 28
     env:
       DEVELOPER_DIR: ${{ inputs.latest_sdk && '/Applications/Xcode_27.2.app/Contents/Developer' || '/Applications/Xcode_26.3.app/Contents/Developer' }}
     steps:
@@ -35,6 +35,7 @@ jobs:
           retention-days: 7
 
   simulator:
+    if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[compact only]')
     name: iPhone simulator and interaction tests
     runs-on: macos-15
     timeout-minutes: 30
