@@ -9,5 +9,5 @@ case "$(uname -s)" in
   Darwin) set -- -target "$(uname -m)-apple-macosx14.0" ;;
   *) set -- ;;
 esac
-swiftc "$@" Multimeter/MeterCore.swift Multimeter/MeterStore.swift Tests/main.swift -o "$out/MeterTests"
+swiftc "$@" Multimeter/MeterCore.swift Multimeter/MeterStore.swift Multimeter/Trace.swift Tests/main.swift -o "$out/MeterTests"
 "$out/MeterTests"

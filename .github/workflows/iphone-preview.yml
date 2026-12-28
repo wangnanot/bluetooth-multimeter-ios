@@ -1,0 +1,33 @@
+name: Native iPhone preview
+on:
+  push:
+    branches: [native-ios-0.2]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  simulator:
+    name: iPhone simulator and interaction tests
+    runs-on: macos-26-intel
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check the protocol and data model
+        run: |
+          xcodebuild -version
+          python3 -m unittest discover -s Tests -p 'test_*.py'
+          sh Tests/run.sh
+      - name: Run native UI tests and capture screens
+        run: bash Tests/Simulator/run.sh
+      - name: Archive simulator captures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: iPhone-native
+          path: ${{ runner.temp }}/Images
+          if-no-files-found: warn
+          retention-days: 7

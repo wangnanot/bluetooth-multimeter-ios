@@ -1,134 +1,186 @@
 import SwiftUI
+import CoreTransferable
+import UniformTypeIdentifiers
+import Charts
 
-extension Measurement {
-  fileprivate var newest: String {
-    guard let value = samples.last?.value else { return "OL" }
-    return (reference == nil ? "" : "Δ ") + scale.format(value) + " " + scale.unit
+private struct LogExport: Transferable {
+  let measurement: Measurement
+
+  static var transferRepresentation: some TransferRepresentation {
+    DataRepresentation(exportedContentType: .commaSeparatedText) { export in
+      Data(export.measurement.csv().utf8)
+    }
+    .suggestedFileName { export in
+      let log = export.measurement
+      let timestamp = log.date.ISO8601Format().replacingOccurrences(of: ":", with: "-")
+      return "\(log.mode.title)-\(timestamp).csv"
+    }
   }
-  fileprivate var invalidCount: Int { samples.filter { $0.value == nil }.count }
+}
+
+private struct ExportAction: View {
+  let log: Measurement
+
+  var body: some View {
+    ShareLink(item: LogExport(measurement: log),
+              preview: SharePreview(log.mode.title, image: Image(systemName: "tablecells"))) {
+      Label("分享 CSV", systemImage: "square.and.arrow.up")
+    }
+  }
 }
 
 struct HistoryView: View {
-  let model: MeterStore
-  let back: () -> Void
-  @Environment(\.dynamicTypeSize) private var typeSize
+  @Environment(MeterStore.self) private var meter
+  @Environment(\.calendar) private var calendar
+  @State private var search = ""
+  @State private var removal: Measurement?
+  @State private var restoreError = false
 
-  var body: some View {
-    NavigationStack {
-      List {
-        if let current = model.recording {
-          Button("正在记录" + current.mode.title + " · " + current.elapsed, action: back)
-        }
-        ForEach(model.history) { log in
-          NavigationLink {
-            RecordView(model: model, log: log)
-          } label: {
-            row(log)
-          }
-        }
-      }.overlay {
-        if model.history.isEmpty && model.recording == nil {
-          ContentUnavailableView {
-            Label("暂无测量记录", systemImage: "chart.xyaxis.line")
-          } description: {
-            Text("轻点“开始记录”保存一段曲线，或先保持，再轻点“保存读数”。")
-          } actions: {
-            Button("返回测量", action: back)
-          }
-        }
-      }.navigationTitle("历史记录")
+  private var groups: [Date: [Measurement]] {
+    let filtered = meter.history.filter { log in
+      search.isEmpty || [log.mode.title, log.source, log.scale.unit, log.summaryValue, log.date.formatted(date: .abbreviated, time: .omitted)]
+        .contains { $0.localizedCaseInsensitiveContains(search) }
     }
+    return Dictionary(grouping: filtered) { calendar.startOfDay(for: $0.date) }
   }
 
-  private func row(_ log: Measurement) -> some View {
-    let stacked = typeSize >= .xxLarge
-    let layout =
-      stacked
-      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
-      : AnyLayout(HStackLayout(spacing: 8))
-    return layout {
-      if !stacked {
-        FunctionSymbol(function: log.mode.function).foregroundStyle(.blue)
-          .padding(6).background(.blue.opacity(0.09), in: RoundedRectangle(cornerRadius: 14))
+  var body: some View {
+    let sections = groups
+    List {
+      if let active = meter.recording {
+        Section("正在记录") {
+          LabeledContent(active.mode.title, value: active.elapsed).monospacedDigit()
+          Button("停止并保存") { meter.record() }
+        }
       }
-      VStack(alignment: .leading, spacing: 4) {
-        Text(log.mode.title + (log.reference == nil ? "" : " · 相对值")).font(.subheadline.bold())
-        Text(log.date, format: .dateTime.month().day().hour().minute().second())
-          .font(.caption).foregroundStyle(.secondary)
+      ForEach(sections.keys.sorted(by: >), id: \.self) { day in
+        Section {
+          ForEach(sections[day] ?? []) { log in
+            NavigationLink { LogDetail(log: log) } label: { EntryLabel(log: log) }
+              .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                Button("删除", systemImage: "trash", role: .destructive) { removal = log }
+              }
+              .contextMenu {
+                ExportAction(log: log)
+                Button("删除记录", systemImage: "trash", role: .destructive) { removal = log }
+              }
+          }
+        } header: {
+          if calendar.isDateInToday(day) { Text("今天") }
+          else if calendar.isDateInYesterday(day) { Text("昨天") }
+          else { Text(day, format: .dateTime.year().month().day()) }
+        }
       }
-      if !stacked { Spacer(minLength: 0) }
-      VStack(alignment: stacked ? .leading : .trailing, spacing: 4) {
-        Text(log.newest).font(.subheadline.monospacedDigit())
-          .lineLimit(1).minimumScaleFactor(0.72)
-        Text((log.demonstration ? "演示 · " : "") + "\(log.samples.count) 个读数")
-          .font(.caption).foregroundStyle(.secondary)
+    }
+    .listStyle(.insetGrouped)
+    .overlay {
+      if sections.isEmpty && meter.recording == nil {
+        if search.isEmpty {
+          ContentUnavailableView("还没有记录", systemImage: "clock.arrow.circlepath",
+                                 description: Text("测量时轻点“记录”开始采样，或保持读数后轻点“保存”。"))
+        } else { ContentUnavailableView.search(text: search) }
       }
-    }.padding(.vertical, 6)
+    }
+    .searchable(text: $search, prompt: "档位、设备或读数")
+    .navigationTitle("历史记录")
+    .navigationBarTitleDisplayMode(.large)
+    .alert("删除这条记录？", isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } }),
+           presenting: removal) { log in
+      Button("删除", role: .destructive) {
+        meter.remove(log)
+        restoreError = meter.history.contains { $0.id == log.id }
+      }
+      Button("取消", role: .cancel) {}
+    } message: { _ in Text("删除后无法恢复。") }
+    .alert("无法删除记录", isPresented: $restoreError) { Button("好", role: .cancel) {} }
   }
 }
 
-private struct RecordView: View {
-  let model: MeterStore
+private struct EntryLabel: View {
   let log: Measurement
-  @Environment(\.dismiss) private var dismiss
-  @State private var confirmDelete = false
-  @State private var file: URL?
-  @State private var failed = false
+  @Environment(\.dynamicTypeSize) private var typeSize
+
   var body: some View {
-    ScrollView {
-      VStack(alignment: .leading, spacing: 16) {
-        Text(log.mode.title + (log.reference == nil ? "" : " · 相对值")).font(.title2.bold())
-        Text(log.date, format: .dateTime.year().month().day().hour().minute().second())
-        Text(log.source + " · " + log.elapsed + " · \(log.samples.count) 个读数")
-          .foregroundStyle(.secondary)
-        if let reference = log.reference {
-          Text("相对基准 " + log.scale.format(reference) + " " + log.scale.unit)
+    let layout = typeSize >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+    layout {
+      VStack(alignment: .leading, spacing: 4) {
+        Text(log.mode.title).font(.body.weight(.medium))
+        HStack(spacing: 5) {
+          Text(log.date, format: .dateTime.hour().minute().second())
+          if log.demonstration { Text("· 演示") }
         }
-        if log.samples.count == 1 {
-          VStack(spacing: 8) {
-            Text(log.newest).font(.largeTitle.weight(.semibold)).monospacedDigit()
-              .lineLimit(1).minimumScaleFactor(0.6)
-            if log.samples.first?.value == nil {
-              Text("超出量程或开路").foregroundStyle(.secondary)
-            }
-          }.frame(maxWidth: .infinity).padding(.vertical, 10)
-            .accessibilityElement(children: .combine)
-        } else {
-          let invalid = log.invalidCount
-          if invalid > 0 {
-            Text("\(invalid) 个 OL 读数（超出量程或开路）未计入统计。")
-              .font(.subheadline).foregroundStyle(.secondary)
-          }
-          if invalid < log.samples.count {
-            SummaryRow(samples: log.samples, scale: log.scale)
-            Trend(samples: log.samples, scale: log.scale).frame(height: 220)
-          }
-        }
-        if let file {
-          ShareLink(item: file) {
-            Label("导出 CSV", systemImage: "square.and.arrow.up").frame(
-              maxWidth: .infinity, minHeight: 32)
-          }.buttonStyle(.borderedProminent)
-        }
-        if failed { Text("无法生成 CSV，请检查可用空间。").foregroundStyle(.red) }
-      }.panelStyle().padding()
-    }.background(Color.meterBackground).navigationTitle("记录详情").navigationBarTitleDisplayMode(
-      .inline
-    )
-    .toolbar {
-      Button("删除", systemImage: "trash", role: .destructive) { confirmDelete = true }
-    }.confirmationDialog("删除这条记录？", isPresented: $confirmDelete, titleVisibility: .visible) {
-      Button("永久删除", role: .destructive) {
-        model.remove(log)
-        dismiss()
+        .foregroundStyle(.secondary).font(.caption)
       }
-    }.task {
-      let url = FileManager.default.temporaryDirectory.appendingPathComponent(
-        "Meter-" + log.id.uuidString + ".csv")
-      do {
-        try log.csv().write(to: url, atomically: true, encoding: .utf8)
-        file = url
-      } catch { failed = true }
+      if typeSize < .xxLarge { Spacer(minLength: 2) }
+      VStack(alignment: typeSize >= .xxLarge ? .leading : .trailing, spacing: 4) {
+        Text("\(log.summaryValue) \(log.scale.unit)").font(.headline.monospacedDigit())
+        Text(log.samples.count == 1 ? "单次读数" : "\(log.elapsed) · \(log.samples.count) 点")
+          .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+      }
     }
+    .padding(.vertical, 4)
+    .accessibilityElement(children: .combine)
+  }
+}
+
+private struct LogDetail: View {
+  let log: Measurement
+
+  var body: some View {
+    List {
+      Section {
+        VStack(alignment: .leading, spacing: 8) {
+          Text(log.date, format: .dateTime.year().month().day().hour().minute().second())
+            .font(.subheadline).foregroundStyle(.secondary)
+          HStack(alignment: .firstTextBaseline) {
+            Text(log.summaryValue).font(.system(.largeTitle, design: .rounded).weight(.semibold))
+            Text(log.scale.unit).font(.title2).foregroundStyle(.secondary)
+          }
+          .lineLimit(1).minimumScaleFactor(0.6)
+          if log.samples.count > 1 {
+            Text("结束读数").font(.footnote).foregroundStyle(.secondary)
+            TrendChart(samples: log.samples, scale: log.scale, height: 200)
+              .padding(.vertical, 14)
+            SampleSummary(samples: log.samples, scale: log.scale)
+          }
+        }
+        .padding(.vertical, 8)
+      }
+      Section {
+        LabeledContent("来源", value: log.source)
+        if let reference = log.reference {
+          LabeledContent("相对基准", value: "\(log.scale.format(reference)) \(log.scale.unit)")
+        }
+        if log.samples.count > 1 {
+          LabeledContent("时长", value: log.elapsed)
+          NavigationLink { SamplesView(log: log) } label: {
+            LabeledContent("全部读数", value: String(log.samples.count))
+          }
+        }
+      }
+      Section { ExportAction(log: log) }
+    }
+    .navigationTitle(log.mode.title)
+    .navigationBarTitleDisplayMode(.inline)
+  }
+}
+
+private struct SamplesView: View {
+  let log: Measurement
+  var body: some View {
+    List(log.samples.indices, id: \.self) { index in
+      let sample = log.samples[index]
+      LabeledContent {
+        Text((sample.value.map(log.scale.format) ?? "OL") + " " + log.scale.unit)
+          .foregroundStyle(.primary).fontWeight(.medium)
+      } label: {
+        Text(sample.time, format: .dateTime.hour(.twoDigits(amPM: .omitted)).minute().second().secondFraction(.fractional(1)))
+          .foregroundStyle(.secondary)
+      }
+      .monospacedDigit()
+    }
+    .navigationTitle("全部读数")
+    .navigationBarTitleDisplayMode(.inline)
+    .toolbar { ToolbarItem(placement: .topBarTrailing) { ExportAction(log: log) } }
   }
 }
