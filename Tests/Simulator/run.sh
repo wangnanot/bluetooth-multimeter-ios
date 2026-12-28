@@ -17,14 +17,13 @@ for runtime,phones in reversed(sorted(devices.items())):
 sys.exit('No matching iPhone runtime')
 PY
 )
-xcrun simctl boot "$phone" || true
 echo "$phone" > "$RUNNER_TEMP/selected-simulator"
 else
   phone=$(cat "$RUNNER_TEMP/selected-simulator")
 fi
 args=(-project Multimeter.xcodeproj -scheme Multimeter -configuration Debug -destination "platform=iOS Simulator,id=$phone" -derivedDataPath "$RUNNER_TEMP/Derived" -parallel-testing-enabled NO)
 if [[ "$1" == build ]]; then
-  xcodebuild -quiet "${args[@]}" build-for-testing
+  xcodebuild -quiet "${args[@]}" ONLY_ACTIVE_ARCH=YES build-for-testing
   exit
 fi
 xcrun simctl bootstatus "$phone" -b > /dev/null

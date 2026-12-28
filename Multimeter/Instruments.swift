@@ -6,7 +6,7 @@ struct RangeStrip: View {
   let scale: Scale
   let value: Double?
   let relative: Bool
-  @Environment(\.accessibilityContrast) private var contrast
+  @Environment(\.colorSchemeContrast) private var contrast
 
   var body: some View {
     let limit = Double(scale.limit)
@@ -60,7 +60,7 @@ struct TrendChart: View {
   var live = false
   var height: CGFloat = 190
   @State private var cursor: Date?
-  @Environment(\.accessibilityContrast) private var contrast
+  @Environment(\.colorSchemeContrast) private var contrast
 
   private func timeString(_ date: Date, short: Bool = false) -> String {
     let format = Date.FormatStyle().hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)

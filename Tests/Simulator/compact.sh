@@ -7,9 +7,8 @@ print(max((s for s in json.load(sys.stdin)["runtimes"] if s["isAvailable"] and "
 device=$(xcrun simctl create "Meter SE" "com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation" "$runtime" ||
          xcrun simctl create "Meter 16e" "com.apple.CoreSimulator.SimDeviceType.iPhone-16e" "$runtime")
 xcrun simctl list devices | grep "$device"
-xcrun simctl boot "$device"
 xcodebuild -quiet -project Multimeter.xcodeproj -scheme Multimeter -configuration Debug \
-  -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$RUNNER_TEMP/SmallBuild" build
+  -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$RUNNER_TEMP/SmallBuild" ONLY_ACTIVE_ARCH=YES build
 echo "Simulator application built."
 xcrun simctl bootstatus "$device" -b
 xcrun simctl status_bar "$device" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
