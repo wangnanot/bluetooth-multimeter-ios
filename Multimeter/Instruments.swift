@@ -1,16 +1,15 @@
 import SwiftUI
 import Charts
 
-/// The only custom drawing is the calibrated arc-free scale on the instrument.
+/// Keep the zero mark steady for a signal that crosses zero.
 struct RangeStrip: View {
   let scale: Scale
   let value: Double?
-  let relative: Bool
+  let symmetric: Bool
   @Environment(\.colorSchemeContrast) private var contrast
 
   var body: some View {
     let limit = Double(scale.limit)
-    let symmetric = relative || (value ?? 0) < 0
     let minValue = symmetric ? -limit : 0.0
     let fraction = value.map { ($0 - minValue) / (limit - minValue) }
     let zero = CGFloat(symmetric ? 0.5 : 0)
@@ -61,9 +60,15 @@ struct TrendChart: View {
   var height: CGFloat = 190
   @State private var cursor: Date?
   @Environment(\.colorSchemeContrast) private var contrast
+  @Environment(\.dynamicTypeSize) private var typeSize
 
-  private func timeString(_ date: Date, short: Bool = false) -> String {
+  private var axisColor: Color {
+    Color(uiColor: .label).opacity(contrast == .increased ? 1 : 0.65)
+  }
+
+  private func timeString(_ date: Date, short: Bool = false, fractional: Bool = false) -> String {
     let format = Date.FormatStyle().hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)
+    if fractional { return date.formatted(format.second(.twoDigits).secondFraction(.fractional(1))) }
     return date.formatted(short ? format : format.second(.twoDigits))
   }
 
@@ -72,10 +77,12 @@ struct TrendChart: View {
     let start = trace.limits.lowerBound
     let end = trace.limits.upperBound
     let short = end.timeIntervalSince(start) >= 600
+    let fractional = end.timeIntervalSince(start) < 3
     let selected = cursor.flatMap { when in
       samples.min { abs($0.time.timeIntervalSince(when)) < abs($1.time.timeIntervalSince(when)) }
     }
-    let axisTimes = [start, start.addingTimeInterval(end.timeIntervalSince(start) / 2), end]
+    let axisTimes = typeSize >= .xxLarge || fractional
+      ? [start, end] : [start, start.addingTimeInterval(end.timeIntervalSince(start) / 2), end]
     VStack(spacing: 10) {
       Chart {
         ForEach(trace.points) { point in
@@ -101,7 +108,7 @@ struct TrendChart: View {
             .foregroundStyle(.secondary)
             .annotation(position: .top, spacing: 2, overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
               VStack(alignment: .leading, spacing: 1) {
-                Text(timeString(sample.time)).foregroundStyle(.secondary)
+                Text(timeString(sample.time, fractional: true)).foregroundStyle(.secondary)
                 Text((sample.value.map(scale.format) ?? "OL") + " " + scale.unit).bold()
               }
               .font(.caption.monospacedDigit())
@@ -125,9 +132,10 @@ struct TrendChart: View {
       .chartXAxis {
         AxisMarks(values: axisTimes) { mark in
           if let date = mark.as(Date.self) {
-            AxisValueLabel(anchor: mark.index == 0 ? .topLeading : mark.index == 2 ? .topTrailing : .top) {
-              Text(timeString(date, short: short))
-                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            AxisValueLabel(anchor: mark.index == 0 ? .topLeading : mark.index == axisTimes.count - 1 ? .topTrailing : .top) {
+              Text(timeString(date, short: short, fractional: fractional))
+                .font(.caption.monospacedDigit()).foregroundStyle(axisColor)
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .padding(.top, 5)
             }
           }
@@ -137,9 +145,10 @@ struct TrendChart: View {
         AxisMarks(position: .trailing, values: trace.ticks) { mark in
           AxisGridLine(stroke: StrokeStyle(lineWidth: 0.7, dash: [3, 3]))
             .foregroundStyle(.quaternary)
-          if let v = mark.as(Double.self), mark.index.isMultiple(of: 2) || height > 150 {
+          if let v = mark.as(Double.self), mark.index.isMultiple(of: 2) || (height > 150 && typeSize < .xxLarge) {
             AxisValueLabel {
-              Text(trace.axisLabel(v)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+              Text(trace.axisLabel(v)).font(.caption.monospacedDigit()).foregroundStyle(axisColor)
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             }
           }
         }

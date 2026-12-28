@@ -3,7 +3,6 @@ import UIKit
 
 struct MeasureView: View {
   @Environment(MeterStore.self) private var meter
-  @Environment(\.verticalSizeClass) private var vertical
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.scenePhase) private var phase
   @AppStorage("meter.keepAwake") private var keepAwake = false
@@ -157,7 +156,8 @@ struct MeasureView: View {
         Button("放大读数", systemImage: "arrow.up.left.and.arrow.down.right") { expanded = true }
       }
       .padding(.bottom, 12)
-      RangeStrip(scale: meter.scale, value: meter.value, relative: meter.reference != nil)
+      RangeStrip(scale: meter.scale, value: meter.value,
+                 symmetric: meter.reference != nil || meter.samples.contains { ($0.value ?? 0) < 0 })
         .padding(.horizontal, 5)
       rangeControl
       if stateText != nil {
@@ -257,8 +257,7 @@ struct MeasureView: View {
 
   private var holdButton: some View {
     Button { meter.hold() } label: {
-      Label(meter.held ? "继续" : "保持", systemImage: meter.held ? "play.fill" : "pause.fill")
-        .labelStyle(.titleAndIcon)
+      MeterAction(title: meter.held ? "继续" : "保持", symbol: meter.held ? "play.fill" : "pause.fill")
     }
     .disabled(meter.controlsLocked)
     .accessibilityIdentifier("hold")
@@ -271,8 +270,9 @@ struct MeasureView: View {
         Image(systemName: active ? "stop.circle.fill" : meter.held ? "square.and.arrow.down" : "record.circle")
           .foregroundStyle(meter.held ? Color.accentColor : Color.red)
           .font(.title2)
-        Text(active ? "停止" : meter.held ? "保存" : "记录").fontWeight(.semibold)
+        Text(active ? "停止" : meter.held ? "保存" : "记录").fontWeight(.semibold).lineLimit(1)
       }
+      .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
     .disabled(meter.pending != nil)
     .accessibilityIdentifier("record")
@@ -280,9 +280,8 @@ struct MeasureView: View {
 
   private var relativeButton: some View {
     Button { meter.relative() } label: {
-      Label(meter.reference == nil ? "相对" : "还原",
-            systemImage: meter.reference == nil ? "plusminus" : "arrow.uturn.backward")
-        .labelStyle(.titleAndIcon)
+      MeterAction(title: meter.reference == nil ? "相对" : "还原",
+                  symbol: meter.reference == nil ? "plusminus" : "arrow.uturn.backward")
     }
     .disabled(meter.controlsLocked || (meter.value == nil && meter.reference == nil))
     .accessibilityIdentifier("relative")
@@ -303,6 +302,20 @@ struct MeasureView: View {
         .buttonStyle(.borderedProminent).controlSize(.large)
       if meter.source == .offline { Button("试用演示模式") { meter.demo() } }
     }
+  }
+}
+
+private struct MeterAction: View {
+  let title: String
+  let symbol: String
+
+  var body: some View {
+    HStack(spacing: 6) {
+      Image(systemName: symbol).font(.body.weight(.semibold)).accessibilityHidden(true)
+      Text(title).font(.subheadline.weight(.medium)).lineLimit(1)
+    }
+    .dynamicTypeSize(...DynamicTypeSize.xLarge)
+    .accessibilityLabel(title)
   }
 }
 
@@ -377,10 +390,11 @@ private struct FocusReadout: View {
         ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } }
         if meter.recording == nil {
           ToolbarItem(placement: .bottomBar) {
-            Button(meter.held ? "继续测量" : "保持读数",
-                   systemImage: meter.held ? "play.fill" : "pause.fill") { meter.hold() }
-              .labelStyle(.titleAndIcon)
-              .disabled(meter.controlsLocked)
+            Button { meter.hold() } label: {
+              MeterAction(title: meter.held ? "继续测量" : "保持读数",
+                          symbol: meter.held ? "play.fill" : "pause.fill")
+            }
+            .disabled(meter.controlsLocked)
           }
         }
       }

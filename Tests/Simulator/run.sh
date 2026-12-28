@@ -2,8 +2,8 @@
 set -euo pipefail
 mkdir -p "$RUNNER_TEMP/Images"
 if [[ "$1" == build ]]; then
-xcrun simctl list devices available --json > "$RUNNER_TEMP/devices.json"
-phone=$(python3 - "$RUNNER_TEMP/devices.json" <<'PY'
+  xcrun simctl list devices available --json > "$RUNNER_TEMP/devices.json"
+  phone=$(python3 - "$RUNNER_TEMP/devices.json" <<'PY'
 import json,sys
 devices=json.load(open(sys.argv[1]))['devices']
 for runtime,phones in reversed(sorted(devices.items())):
@@ -16,8 +16,8 @@ for runtime,phones in reversed(sorted(devices.items())):
             sys.exit()
 sys.exit('No matching iPhone runtime')
 PY
-)
-echo "$phone" > "$RUNNER_TEMP/selected-simulator"
+  )
+  echo "$phone" > "$RUNNER_TEMP/selected-simulator"
 else
   phone=$(cat "$RUNNER_TEMP/selected-simulator")
 fi
@@ -34,6 +34,10 @@ if [[ "$1" == launch ]]; then
   xcrun simctl launch "$phone" io.github.wangnanot.multimeter -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
   sleep 12
   xcrun simctl io "$phone" screenshot "$RUNNER_TEMP/Launch/Meter.png"
+  xcrun simctl ui "$phone" appearance dark
+  sleep 3
+  xcrun simctl io "$phone" screenshot "$RUNNER_TEMP/Launch/Dark.png"
+  xcrun simctl ui "$phone" appearance light
   xcrun simctl terminate "$phone" io.github.wangnanot.multimeter
   exit
 fi
@@ -43,7 +47,7 @@ xcodebuild -quiet "${args[@]}" -resultBundlePath "$out" test-without-building ||
 find "$HOME/Library/Developer/CoreSimulator/Devices/$phone/data/Containers/Data/Application" -name 'Native-*.png' -exec cp {} "$RUNNER_TEMP/Images/" \; || true
 if [ -d "$out" ]; then
   xcrun xcresulttool get test-results summary --path "$out" > "$RUNNER_TEMP/Images/tests.json" || true
-  if ! [ -f "$RUNNER_TEMP/Images/Native-01-meter.png" ]; then
+  if [[ "$code" != 0 || ! -f "$RUNNER_TEMP/Images/Native-01-meter.png" ]]; then
     xcrun xcresulttool export attachments --path "$out" --output-path "$RUNNER_TEMP/Images/Attachments" || true
   fi
 fi

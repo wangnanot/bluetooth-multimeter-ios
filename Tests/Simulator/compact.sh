@@ -3,17 +3,17 @@
 set -euo pipefail
 mkdir -p "$RUNNER_TEMP/Small"
 if [[ "$1" == build ]]; then
-xcodebuild -version
-runtime=$(xcrun simctl list runtimes --json | python3 -c 'import json,sys
+  xcodebuild -version
+  runtime=$(xcrun simctl list runtimes --json | python3 -c 'import json,sys
 print(max((s for s in json.load(sys.stdin)["runtimes"] if s["isAvailable"] and ".iOS-" in s["identifier"]),key=lambda s: tuple(int(i) for i in s["version"].split(".")))["identifier"])')
-device=$(xcrun simctl create "Meter SE" "com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation" "$runtime" ||
-         xcrun simctl create "Meter 16e" "com.apple.CoreSimulator.SimDeviceType.iPhone-16e" "$runtime")
-xcrun simctl list devices | grep "$device"
-echo "$device" > "$RUNNER_TEMP/selected-simulator"
-xcodebuild -quiet -project Multimeter.xcodeproj -scheme Multimeter -configuration Debug \
-  -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$RUNNER_TEMP/SmallBuild" ONLY_ACTIVE_ARCH=YES build
-echo "Simulator application built."
-exit
+  device=$(xcrun simctl create "Meter SE" "com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation" "$runtime" ||
+           xcrun simctl create "Meter 16e" "com.apple.CoreSimulator.SimDeviceType.iPhone-16e" "$runtime")
+  xcrun simctl list devices | grep "$device"
+  echo "$device" > "$RUNNER_TEMP/selected-simulator"
+  xcodebuild -quiet -project Multimeter.xcodeproj -scheme Multimeter -configuration Debug \
+    -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$RUNNER_TEMP/SmallBuild" ONLY_ACTIVE_ARCH=YES build
+  echo "Simulator application built."
+  exit
 fi
 device=$(cat "$RUNNER_TEMP/selected-simulator")
 xcrun simctl boot "$device"

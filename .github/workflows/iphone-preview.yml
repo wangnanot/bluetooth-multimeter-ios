@@ -3,6 +3,11 @@ on:
   push:
     branches: [native-ios-0.2]
   workflow_dispatch:
+    inputs:
+      latest_sdk:
+        description: Check the compact layout with Xcode 27.2 and iOS 27
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -10,10 +15,10 @@ permissions:
 jobs:
   compact:
     name: Compact iPhone layout
-    runs-on: xcode-27
+    runs-on: ${{ inputs.latest_sdk && 'xcode-27' || 'macos-15' }}
     timeout-minutes: 20
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      DEVELOPER_DIR: ${{ inputs.latest_sdk && '/Applications/Xcode_27.2.app/Contents/Developer' || '/Applications/Xcode_26.3.app/Contents/Developer' }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
