@@ -2,6 +2,7 @@
 set -euo pipefail
 mkdir -p "$RUNNER_TEMP/Images"
 xcrun simctl list devices available --json > "$RUNNER_TEMP/devices.json"
+if [[ "$1" == build ]]; then
 phone=$(python3 - "$RUNNER_TEMP/devices.json" <<'PY'
 import json,sys
 devices=json.load(open(sys.argv[1]))['devices']
@@ -17,8 +18,15 @@ sys.exit('No matching iPhone runtime')
 PY
 )
 xcrun simctl boot "$phone" || true
+echo "$phone" > "$RUNNER_TEMP/selected-simulator"
+else
+  phone=$(cat "$RUNNER_TEMP/selected-simulator")
+fi
 args=(-project Multimeter.xcodeproj -scheme Multimeter -configuration Debug -destination "platform=iOS Simulator,id=$phone" -derivedDataPath "$RUNNER_TEMP/Derived" -parallel-testing-enabled NO)
-xcodebuild -quiet "${args[@]}" build-for-testing
+if [[ "$1" == build ]]; then
+  xcodebuild -quiet "${args[@]}" build-for-testing
+  exit
+fi
 xcrun simctl bootstatus "$phone" -b > /dev/null
 xcrun simctl status_bar "$phone" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
 out="$RUNNER_TEMP/UITests.xcresult"

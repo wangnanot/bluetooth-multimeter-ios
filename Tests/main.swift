@@ -173,6 +173,32 @@ check(
   "stale display cleared even in HOLD")
 let again = MeterStore(radio: TestRadio(), archive: archive, preferences: defaults)
 check(again.source == .offline, "no automatic fallback to demo")
+
+// The chart must preserve the time axis, open circuits and short spikes.
+let origin = Date(timeIntervalSince1970: 123456.5)
+let plotSamples: [Sample] = [1.0, 2.0, nil, -3.0, nil, 0, 1].enumerated().map {
+  Sample(time: origin.addingTimeInterval(Double($0.offset)), value: $0.element)
+}
+let broken = Trace(plotSamples, digits: 3, seconds: 60)
+check(broken.points.map(\.id) == [0, 1, 3, 5, 6], "overload is never plotted at zero")
+check(broken.points.map(\.segment) == [0, 0, 1, 2, 2], "no connection across overloads")
+check(broken.points.filter(\.isolated).map(\.id) == [3], "one-point segment remains visible")
+check(broken.limits.upperBound == plotSamples.last!.time, "held time base")
+check(broken.limits.upperBound.timeIntervalSince(broken.limits.lowerBound) == 60, "window duration")
+let longSamples = (0..<7200).map { i in
+  Sample(time: origin.addingTimeInterval(Double(i)), value: i == 100 ? 12.0 : i == 104 ? -9.0 : 1.0)
+}
+let trace = Trace(longSamples, digits: 3)
+check(trace.points.count < 400, "limit work for long logs")
+check(trace.points.contains { $0.value == 12 } && trace.points.contains { $0.value == -9 }, "retain extrema")
+check(trace.points.first?.id == 0 && trace.points.last?.id == 7199, "preserve trace ends")
+check(trace.points.map(\.id) == trace.points.map(\.id).sorted(), "chronological decimation")
+let constant = Trace([Sample(time: origin, value: 0.00123)], digits: 5)
+check(constant.bounds.contains(0.00123) && constant.step > 0, "constant signal domain")
+check(constant.axisLabel(-1e-12).first != "-", "no negative zero")
+check(constant.limits.upperBound > constant.limits.lowerBound, "instant snapshot has valid bounds")
+let opened = Trace([Sample(time: origin, value: nil)], digits: 3)
+check(opened.statistics == nil && opened.points.isEmpty, "no invented samples for OL")
 print(
   "PASS \(checks) Swift checks: protocol, simulator, range, relative value, logging, CSV and radio lifecycle"
 )

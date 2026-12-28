@@ -8,6 +8,23 @@ permissions:
   contents: read
 
 jobs:
+  compact:
+    name: Compact iPhone layout
+    runs-on: macos-26
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build and inspect compact display, dark appearance and larger type
+        run: bash Tests/Simulator/compact.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: iPhone-compact
+          path: ${{ runner.temp }}/Small
+          retention-days: 7
+
   simulator:
     name: iPhone simulator and interaction tests
     runs-on: macos-26-intel
@@ -21,8 +38,10 @@ jobs:
           xcodebuild -version
           python3 -m unittest discover -s Tests -p 'test_*.py'
           sh Tests/run.sh
+      - name: Build iPhone app and native UI tests
+        run: bash Tests/Simulator/run.sh build
       - name: Run native UI tests and capture screens
-        run: bash Tests/Simulator/run.sh
+        run: bash Tests/Simulator/run.sh test
       - name: Archive simulator captures
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

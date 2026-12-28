@@ -1,0 +1,27 @@
+#!/bin/bash
+# A fresh, compact-size simulator with no device data or signing identity.
+set -euo pipefail
+mkdir -p "$RUNNER_TEMP/Small"
+runtime=$(xcrun simctl list runtimes --json | python3 -c 'import json,sys
+print(max((s for s in json.load(sys.stdin)["runtimes"] if s["isAvailable"] and ".iOS-" in s["identifier"]),key=lambda s: tuple(int(i) for i in s["version"].split(".")))["identifier"])')
+device=$(xcrun simctl create "Meter SE" "com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation" "$runtime" ||
+         xcrun simctl create "Meter 16e" "com.apple.CoreSimulator.SimDeviceType.iPhone-16e" "$runtime")
+xcrun simctl list devices | grep "$device"
+xcrun simctl boot "$device"
+xcodebuild -quiet -project Multimeter.xcodeproj -scheme Multimeter -configuration Debug \
+  -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$RUNNER_TEMP/SmallBuild" build
+echo "Simulator application built."
+xcrun simctl bootstatus "$device" -b
+xcrun simctl status_bar "$device" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
+xcrun simctl install "$device" "$RUNNER_TEMP/SmallBuild/Build/Products/Debug-iphonesimulator/Multimeter.app"
+for variant in light dark large; do
+  if [ "$variant" = large ]; then
+    xcrun simctl ui "$device" content_size accessibility-large
+    xcrun simctl ui "$device" appearance light
+  else
+    xcrun simctl ui "$device" appearance "$variant"
+  fi
+  xcrun simctl launch --terminate-running-process "$device" io.github.wangnanot.multimeter -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
+  sleep 5
+  xcrun simctl io "$device" screenshot "$RUNNER_TEMP/Small/compact-$variant.png"
+done
