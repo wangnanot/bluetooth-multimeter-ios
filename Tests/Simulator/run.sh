@@ -18,7 +18,6 @@ sys.exit('No matching iPhone runtime')
 PY
 )
 echo "$phone" > "$RUNNER_TEMP/selected-simulator"
-xcrun simctl boot "$phone"
 else
   phone=$(cat "$RUNNER_TEMP/selected-simulator")
 fi
@@ -29,9 +28,9 @@ if [[ "$1" == build ]]; then
 fi
 if [[ "$1" == launch ]]; then
   mkdir -p "$RUNNER_TEMP/Launch"
-  xcrun simctl bootstatus "$phone" -b
-  xcrun simctl status_bar "$phone" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
+  xcrun simctl boot "$phone"
   xcrun simctl install "$phone" "$RUNNER_TEMP/Derived/Build/Products/Debug-iphonesimulator/Multimeter.app"
+  xcrun simctl status_bar "$phone" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
   xcrun simctl launch "$phone" io.github.wangnanot.multimeter -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
   sleep 12
   xcrun simctl io "$phone" screenshot "$RUNNER_TEMP/Launch/Meter.png"

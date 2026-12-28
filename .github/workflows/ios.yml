@@ -84,7 +84,7 @@ jobs:
   compile:
     # Registration and TestFlight management only use the App Store Connect API.
     name: ${{ (inputs.register_app_id || inputs.status_build || inputs.prepare_internal || inputs.invite_holder) && 'Test Apple API scripts' || 'Compile for iPhone' }}
-    runs-on: ${{ (inputs.register_app_id || inputs.status_build || inputs.prepare_internal || inputs.invite_holder) && 'ubuntu-latest' || 'macos-26' }}
+    runs-on: ${{ (inputs.register_app_id || inputs.status_build || inputs.prepare_internal || inputs.invite_holder) && 'ubuntu-latest' || 'macos-26-intel' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
