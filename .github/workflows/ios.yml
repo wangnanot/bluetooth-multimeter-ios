@@ -109,7 +109,7 @@ jobs:
       (inputs.register_app_id || inputs.check_signing || inputs.testflight || inputs.status_build != '' || inputs.prepare_internal != '' || inputs.invite_holder != '') &&
       needs.check_environment.result == 'success'
     needs: [compile, check_environment]
-    runs-on: ${{ (inputs.register_app_id || inputs.status_build || inputs.prepare_internal || inputs.invite_holder) && 'ubuntu-latest' || 'macos-26' }}
+    runs-on: ${{ (inputs.register_app_id || inputs.status_build || inputs.prepare_internal || inputs.invite_holder) && 'ubuntu-latest' || 'macos-26-intel' }}
     timeout-minutes: 35
     environment: testflight
     concurrency:
