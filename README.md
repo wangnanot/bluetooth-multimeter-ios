@@ -24,6 +24,8 @@
 
 ## 固件联调
 
+在 Windows 10/11 x64 上可用 [MeterSim 模拟器](examples/meter-c/) 与 iPhone 联调，无需开发板。[下载 MeterSim.exe](https://github.com/wangnanot/bluetooth-multimeter-ios/releases/download/metersim-v0.1.0/MeterSim.exe) 后，双击运行，输入 `1` 开始蓝牙广播，或输入 `2` 离线查看模拟报文。蓝牙联调需要电脑支持 BLE 外设模式。
+
 协议定义见 [BLE-v1.md](BLE-v1.md)，另附 PDF。当前 UUID、量程表、显示位数及通断阈值是首版约定，需与具体表款校对。已有品牌设备需根据其实际协议适配。
 
 | 文件 | 维护内容 |

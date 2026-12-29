@@ -1,0 +1,4 @@
+module CMeter {
+  header "../meter.h"
+  export *
+}
