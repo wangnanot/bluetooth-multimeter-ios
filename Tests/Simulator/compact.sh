@@ -19,7 +19,7 @@ device=$(cat "$RUNNER_TEMP/selected-simulator")
 xcrun simctl boot "$device"
 xcrun simctl install "$device" "$RUNNER_TEMP/SmallBuild/Build/Products/Debug-iphonesimulator/Multimeter.app"
 xcrun simctl status_bar "$device" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
-xcrun simctl launch "$device" io.github.wangnanot.multimeter -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
+xcrun simctl launch "$device" io.github.wangnanot.multimeter -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN -leftDemo NO -demoCount 4
 for variant in light dark large; do
   if [ "$variant" = large ]; then
     xcrun simctl ui "$device" content_size accessibility-large

@@ -183,21 +183,37 @@ struct Statistics {
 
 struct Simulator {
   var setting = Setting()
+  var channel = 0
   private var i = 0
+
+  // Four independent sources. Values stay in the protocol's base units.
+  private var signal: (base: Double, noise: Double) {
+    switch (channel, setting.mode) {
+    case (1, .dcV): return (5.012, 0.012)
+    case (2, .dcA): return (1.250, 0.021)
+    case (3, .dcA): return (2.860, 0.038)
+    default: return setting.mode.demo
+    }
+  }
+
   mutating func next(_ time: Date) -> Reading {
     i += 1
-    let spec = setting.mode.demo
-    let t = Double(i)
-    let signal =
-      sin(t * 0.156) * 0.76 + sin(t * 0.087) * 0.58 + 0.32 * sin(t * 0.62)
-      + Double.random(in: -0.31...0.31)
-    let value = spec.base + spec.noise * signal
+    let t = Double(i) + Double(channel) * 23
+    let wave: Double
+    switch channel {
+    case 1: wave = 0.54 * sin(t * 0.25) + 0.42 * cos(t * 0.11) + 0.28 * sin(t * 0.61)
+    case 2: wave = tanh(3 * sin(t * 0.17)) * 0.64 + sin(t * 0.43) * 0.22
+    case 3: wave = 0.48 * cos(t * 0.13) + 0.65 * sin(t * 0.35) - 0.15 * cos(t * 0.93)
+    default: wave = 0.76 * sin(t * 0.156) + 0.32 * sin(t * 0.62) + 0.58 * sin(t * 0.087)
+    }
+    let spec = signal
+    let value = spec.base + spec.noise * (wave + Double.random(in: -0.14...0.14))
     let scales = setting.mode.scales
     let index = setting.manual ?? scales.firstIndex { abs(value) <= $0.full } ?? scales.count - 1
     let scale = scales[index]
     let rounded = Double(scale.format(value / scale.factor)).map { $0 * scale.factor }
     return Reading(
-      setting: setting, index: index, battery: 86,
+      setting: setting, index: index, battery: [86, 92, 78, 95][channel],
       point: Sample(time: time, value: abs(value) <= scale.full ? rounded : nil))
   }
 }
@@ -210,22 +226,42 @@ struct Measurement: Identifiable, Codable {
   var scale: Scale
   let reference: Double?
   var samples: [Sample]
+  // Optional so archives made before 0.3.0 keep decoding.
+  var groupID: UUID?
+  var peripheralID: UUID?
+  var channel: Int?
   var date: Date { samples.first?.time ?? .distantPast }
   var elapsed: String {
     let seconds = max(0, Int((samples.last?.time ?? date).timeIntervalSince(date)))
     return String(format: "%02d:%02d", seconds / 60, seconds % 60)
   }
-  func csv() -> String {
+  func csv() -> String { Self.csv([self]) }
+
+  static func csv(_ logs: [Measurement]) -> String {
     let formatter = ISO8601DateFormatter()
     formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    let basis = reference.map(scale.format) ?? ""
-    let rows = samples.map { sample in
-      [
-        formatter.string(from: sample.time), demonstration ? "演示" : "蓝牙", mode.title,
-        sample.value.map(scale.format) ?? "OL", scale.unit, basis,
-      ].joined(separator: ",")
+    var rows: [(Date, String)] = []
+    for log in logs {
+      let basis = log.reference.map(log.scale.format) ?? ""
+      let name = csvText(log.source)
+      let device = log.peripheralID?.uuidString ?? ""
+      for sample in log.samples {
+        let cells = [
+          formatter.string(from: sample.time), log.demonstration ? "演示" : "蓝牙", log.mode.title,
+          sample.value.map(log.scale.format) ?? "OL", log.scale.unit, basis, name, device,
+        ]
+        rows.append((sample.time, cells.joined(separator: ",")))
+      }
     }
-    return "\u{FEFF}时间(UTC),来源,测量模式,读数,单位,相对测量基准\r\n" + rows.joined(separator: "\r\n")
+    return "\u{FEFF}时间(UTC),来源,测量模式,读数,单位,相对测量基准,设备名称,设备标识\r\n"
+      + rows.sorted { $0.0 < $1.0 }.map(\.1).joined(separator: "\r\n")
+  }
+
+  // An advertised name can be chosen by another device. Treat it as literal text in spreadsheets.
+  private static func csvText(_ raw: String) -> String {
+    let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    let prefix = name.first.map { "=+-@".contains($0) } == true ? "'" : ""
+    return "\"" + prefix + name.replacingOccurrences(of: "\"", with: "\"\"") + "\""
   }
 }
 

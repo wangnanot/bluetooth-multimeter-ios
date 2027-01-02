@@ -1,96 +1,162 @@
 import CoreBluetooth
 import Foundation
 
-final class BluetoothMeter: NSObject, Radio, CBCentralManagerDelegate, CBPeripheralDelegate {
-  private let service = CBUUID(string: MeterProtocol.service)
-  private let notify = CBUUID(string: MeterProtocol.notify)
-  private let control = CBUUID(string: MeterProtocol.control)
+/// A single iPhone central, with a separate delegate and characteristic pair per peripheral.
+/// The manager is created only after the user chooses Search.
+final class BluetoothMeter: NSObject, CBCentralManagerDelegate {
+  fileprivate let service = CBUUID(string: MeterProtocol.service)
+  fileprivate let notify = CBUUID(string: MeterProtocol.notify)
+  fileprivate let control = CBUUID(string: MeterProtocol.control)
   private var central: CBCentralManager?
+  private var scanner: BluetoothChannel?
   private var found: [UUID: CBPeripheral] = [:]
-  private var active: CBPeripheral?
-  private var writer: CBCharacteristic?
-  private var searching = false
-  var event: ((RadioEvent) -> Void)?
+  private var links: [UUID: BluetoothChannel] = [:]
+  private var disconnecting: Set<UUID> = []
 
-  func scan() {
-    searching = true
-    if let central {
-      centralManagerDidUpdateState(central)
-    } else {
-      central = CBCentralManager(delegate: self, queue: .main)
+  func makeRadio() -> Radio { BluetoothChannel(self) }
+
+  fileprivate func scan(for channel: BluetoothChannel) {
+    guard scanner == nil, links.count < MeterHub.limit else {
+      channel.event?(.disconnected("无法继续添加万用表"))
+      return
     }
+    scanner = channel
+    if let central { centralManagerDidUpdateState(central) }
+    else { central = CBCentralManager(delegate: self, queue: .main) }
   }
 
   func centralManagerDidUpdateState(_ central: CBCentralManager) {
-    guard active != nil || searching else { return }
+    let message: String
     switch central.state {
     case .poweredOn:
-      if searching { central.scanForPeripherals(withServices: [service]) }
-    case .unauthorized: event?(.disconnected("请在系统设置中允许万用表使用蓝牙"))
-    case .poweredOff: event?(.disconnected("蓝牙已关闭，请先开启蓝牙"))
-    case .unsupported: event?(.disconnected("此设备不支持低功耗蓝牙"))
-    case .resetting: event?(.disconnected("蓝牙正在重置，请稍后重试"))
-    case .unknown: break
-    @unknown default: event?(.disconnected("蓝牙暂不可用"))
+      if scanner != nil { central.scanForPeripherals(withServices: [service]) }
+      return
+    case .unauthorized: message = "请在系统设置中允许万用表使用蓝牙"
+    case .poweredOff: message = "蓝牙已关闭，请先开启蓝牙"
+    case .unsupported: message = "此设备不支持低功耗蓝牙"
+    case .resetting: message = "蓝牙正在重置，请稍后重试"
+    case .unknown: return
+    @unknown default: message = "蓝牙暂不可用"
     }
+    scanner?.event?(.disconnected(message))
+    for channel in Array(links.values) { channel.event?(.disconnected(message)) }
+    disconnecting.removeAll()
   }
 
   func centralManager(
     _ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
     advertisementData: [String: Any], rssi RSSI: NSNumber
   ) {
-    guard searching else { return }
-    found[peripheral.identifier] = peripheral
-    let name =
-      advertisementData[CBAdvertisementDataLocalNameKey] as? String ?? peripheral.name ?? "蓝牙万用表"
-    event?(.found(Nearby(id: peripheral.identifier, name: name, rssi: RSSI.intValue)))
+    let id = peripheral.identifier
+    guard let scanner, links[id] == nil, !disconnecting.contains(id) else { return }
+    found[id] = peripheral
+    let name = advertisementData[CBAdvertisementDataLocalNameKey] as? String ?? peripheral.name ?? "蓝牙万用表"
+    scanner.event?(.found(Nearby(id: id, name: name, rssi: RSSI.intValue)))
   }
 
-  func connect(_ id: UUID) {
-    guard let peripheral = found[id] else {
-      event?(.disconnected("设备已离开，请重试"))
+  private func endScan() {
+    if central?.isScanning == true { central?.stopScan() }
+    scanner = nil
+    found.removeAll()
+  }
+
+  fileprivate func connect(_ id: UUID, channel: BluetoothChannel) {
+    guard channel === scanner, let peripheral = found[id], let central,
+      central.state == .poweredOn, links[id] == nil, !disconnecting.contains(id),
+      links.count < MeterHub.limit else {
+      channel.event?(.disconnected("设备不可用，请重新搜索"))
       return
     }
-    searching = false
-    central?.stopScan()
-    active = peripheral
-    peripheral.delegate = self
-    central?.connect(peripheral)
+    endScan()
+    links[id] = channel
+    channel.device = peripheral
+    peripheral.delegate = channel
+    central.connect(peripheral)
+  }
+
+  fileprivate func cancel(_ channel: BluetoothChannel) {
+    if scanner === channel { endScan() }
+    guard let device = channel.device, links[device.identifier] === channel else { return }
+    links.removeValue(forKey: device.identifier)
+    device.delegate = nil
+    if central?.state == .poweredOn, device.state != .disconnected {
+      // Do not reuse a CBPeripheral until Core Bluetooth finishes cancellation.
+      disconnecting.insert(device.identifier)
+      central?.cancelPeripheralConnection(device)
+    }
   }
 
   func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
-    guard peripheral === active else { return }
+    guard links[peripheral.identifier]?.device === peripheral else {
+      central.cancelPeripheralConnection(peripheral)
+      return
+    }
     peripheral.discoverServices([service])
   }
 
+  private func ended(_ peripheral: CBPeripheral, _ message: String) {
+    disconnecting.remove(peripheral.identifier)
+    guard let link = links[peripheral.identifier], link.device === peripheral else { return }
+    link.event?(.disconnected(message))
+  }
+  func centralManager(
+    _ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?
+  ) {
+    ended(peripheral, "未能连接万用表，请重试")
+  }
+  func centralManager(
+    _ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?
+  ) {
+    ended(peripheral, "蓝牙连接已断开，请重新连接")
+  }
+}
+
+private final class BluetoothChannel: NSObject, Radio, CBPeripheralDelegate {
+  private unowned let owner: BluetoothMeter
+  var device: CBPeripheral?
+  private var writer: CBCharacteristic?
+  private var stream: CBCharacteristic?
+  var event: ((RadioEvent) -> Void)?
+
+  init(_ owner: BluetoothMeter) { self.owner = owner }
+  func scan() { owner.scan(for: self) }
+  func connect(_ id: UUID) { owner.connect(id, channel: self) }
+  func disconnect() {
+    owner.cancel(self)
+    device = nil
+    writer = nil
+    stream = nil
+  }
+
   func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
-    guard peripheral === active else { return }
-    guard error == nil, let svc = peripheral.services?.first(where: { $0.uuid == service }) else {
+    guard peripheral === device else { return }
+    guard error == nil, let service = peripheral.services?.first(where: { $0.uuid == owner.service }) else {
       event?(.disconnected("没有找到兼容的测量服务"))
       return
     }
-    peripheral.discoverCharacteristics([notify, control], for: svc)
+    peripheral.discoverCharacteristics([owner.notify, owner.control], for: service)
   }
 
   func peripheral(
     _ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?
   ) {
-    guard peripheral === active, service.uuid == self.service else { return }
+    guard peripheral === device, service.uuid == owner.service else { return }
     guard error == nil, let list = service.characteristics,
-      let stream = list.first(where: { $0.uuid == notify && $0.properties.contains(.notify) })
+      let reader = list.first(where: { $0.uuid == owner.notify && $0.properties.contains(.notify) })
     else {
       event?(.disconnected("设备不支持读数通知"))
       return
     }
-    writer = list.first(where: { $0.uuid == control && $0.properties.contains(.write) })
-    peripheral.setNotifyValue(true, for: stream)
+    stream = reader
+    writer = list.first(where: { $0.uuid == owner.control && $0.properties.contains(.write) })
+    peripheral.setNotifyValue(true, for: reader)
   }
 
   func peripheral(
     _ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic,
     error: Error?
   ) {
-    guard peripheral === active, characteristic.uuid == notify else { return }
+    guard peripheral === device, characteristic === stream else { return }
     guard error == nil && characteristic.isNotifying else {
       event?(.disconnected("订阅读数失败"))
       return
@@ -101,42 +167,22 @@ final class BluetoothMeter: NSObject, Radio, CBCentralManagerDelegate, CBPeriphe
   func peripheral(
     _ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?
   ) {
-    guard peripheral === active, characteristic.uuid == notify, error == nil,
-      let data = characteristic.value
-    else { return }
+    guard peripheral === device, characteristic === stream, error == nil,
+      let data = characteristic.value else { return }
     event?(.bytes(data))
   }
 
   func set(_ data: Data) {
-    guard let active, let writer, active.state == .connected else {
+    guard let device, let writer, device.state == .connected else {
       event?(.writeFailed)
       return
     }
-    active.writeValue(data, for: writer, type: .withResponse)
+    device.writeValue(data, for: writer, type: .withResponse)
   }
   func peripheral(
     _ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?
   ) {
-    if peripheral === active, characteristic.uuid == control, error != nil { event?(.writeFailed) }
-  }
-  func centralManager(
-    _ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?
-  ) {
-    if peripheral === active { event?(.disconnected("未能连接万用表，请重试")) }
-  }
-  func centralManager(
-    _ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?
-  ) {
-    if peripheral === active { event?(.disconnected("蓝牙连接已断开，请重新连接")) }
-  }
-  func disconnect() {
-    searching = false
-    if central?.isScanning == true { central?.stopScan() }
-    let device = active
-    active = nil
-    writer = nil
-    found.removeAll()
-    device?.delegate = nil
-    if let device, device.state != .disconnected { central?.cancelPeripheralConnection(device) }
+    guard peripheral === device, characteristic === writer, error != nil else { return }
+    event?(.writeFailed)
   }
 }

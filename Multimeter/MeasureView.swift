@@ -2,23 +2,18 @@ import SwiftUI
 import UIKit
 
 struct MeasureView: View {
+  var detail = false
+  @Environment(MeterHub.self) private var hub
   @Environment(MeterStore.self) private var meter
   @Environment(\.dynamicTypeSize) private var typeSize
-  @Environment(\.scenePhase) private var phase
-  @AppStorage("meter.keepAwake") private var keepAwake = false
   @AppStorage("meter.windowSeconds") private var seconds = 60
-  @State private var showingDevices = false
   @State private var proposed: Setting?
   @State private var expanded = false
-  @State private var visible = false
   @State private var notice: String?
 
   private var showingMeter: Bool { meter.reading != nil }
   private var alertVisible: Binding<Bool> {
     Binding(get: { proposed != nil }, set: { if !$0 { proposed = nil } })
-  }
-  private var shouldStayAwake: Bool {
-    keepAwake && phase == .active && (visible || expanded) && showingMeter
   }
 
   var body: some View {
@@ -29,15 +24,22 @@ struct MeasureView: View {
         connectionPrompt
       }
     }
-    .navigationTitle("测量")
+    .navigationTitle(detail ? meter.deviceName : "测量")
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
-      ToolbarItem(placement: .topBarLeading) {
-        Button { showingDevices = true } label: { ConnectionLabel() }
-          .accessibilityLabel("连接万用表，当前\(meter.deviceName)")
-          .accessibilityIdentifier("device")
+      if !detail {
+        ToolbarItem(placement: .topBarLeading) {
+          Button { hub.devicesPresented = true } label: { ConnectionLabel() }
+            .accessibilityLabel("连接万用表，当前\(meter.deviceName)")
+            .accessibilityIdentifier("device")
+        }
       }
       ToolbarItemGroup(placement: .topBarTrailing) {
+        if detail {
+          Button { hub.devicesPresented = true } label: { ConnectionLabel() }
+            .accessibilityIdentifier("device")
+        }
+        if !detail {
         NavigationLink { HistoryView() } label: {
           Label("历史记录", systemImage: "clock.arrow.circlepath")
         }
@@ -46,6 +48,7 @@ struct MeasureView: View {
           Label("设置", systemImage: "gearshape")
         }
         .accessibilityIdentifier("settings")
+        }
       }
       if showingMeter {
         ToolbarItemGroup(placement: .bottomBar) {
@@ -56,16 +59,6 @@ struct MeasureView: View {
           relativeButton
         }
       }
-    }
-    .onAppear { visible = true }
-    .onDisappear { visible = false }
-    .onChange(of: shouldStayAwake, initial: true) { _, awake in
-      UIApplication.shared.isIdleTimerDisabled = awake
-    }
-    .sheet(isPresented: $showingDevices) {
-      DeviceView()
-        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
-        .presentationDragIndicator(.visible)
     }
     .fullScreenCover(isPresented: $expanded) { FocusReadout() }
     .alert("切换到\(proposed?.mode.title ?? meter.mode.title)？", isPresented: alertVisible, presenting: proposed) { setting in
@@ -300,9 +293,12 @@ struct MeasureView: View {
     } description: {
       Text(meter.warning.isEmpty ? "打开万用表的蓝牙，保持设备在附近。" : meter.warning)
     } actions: {
-      Button(meter.source == .offline ? "连接万用表" : "查看设备") { showingDevices = true }
+      Button(meter.source == .offline ? "连接万用表" : "查看设备") { hub.devicesPresented = true }
         .buttonStyle(.borderedProminent).controlSize(.large)
-      if meter.source == .offline { Button("试用演示模式") { meter.demo() } }
+      if meter.source == .offline {
+        Button("四表演示") { hub.showDemo(count: 4) }.accessibilityIdentifier("emptyFour")
+        Button("单表演示") { hub.showDemo(count: 1) }
+      }
     }
   }
 }

@@ -25,12 +25,43 @@ protocol Radio: AnyObject {
 
 enum Source: Equatable { case demo, offline, scanning, connecting, live }
 
-// All callbacks arrive on the main queue. Only an actual reading changes the displayed mode.
-@Observable final class MeterStore {
+/// One archive and one set of display preferences for all sessions.
+@Observable final class MeterLibrary {
+  let archive: Archive
+  let preferences: UserDefaults
+  var history: [Measurement] = []
+  var loadFailed = false
+  var fahrenheit: Bool { didSet { preferences.set(fahrenheit, forKey: "fahrenheit") } }
+  var interval: Double { didSet { preferences.set(interval, forKey: "interval") } }
+  var theme: String { didSet { preferences.set(theme, forKey: "theme") } }
+
+  init(archive: Archive, preferences: UserDefaults) {
+    self.archive = archive
+    self.preferences = preferences
+    fahrenheit = preferences.bool(forKey: "fahrenheit")
+    interval = max(0.5, preferences.double(forKey: "interval"))
+    theme = preferences.string(forKey: "theme") ?? "自动"
+    do { history = try archive.load() } catch { loadFailed = true }
+  }
+
+  func remove(_ log: Measurement) throws {
+    try archive.delete(log)
+    history.removeAll { $0.id == log.id }
+  }
+}
+
+// One store per connection. The shared scanner never resets an active store.
+@Observable final class MeterStore: Identifiable {
+  let id = UUID()
+  let slot: Int
+  let library: MeterLibrary
   private let radio: Radio
-  private let archive: Archive
-  private let preferences: UserDefaults
   private var simulator = Simulator()
+  private var demoName = "演示设备"
+  private var alias = ""
+  private var savesLaunchMode = false
+  private(set) var peripheralID: UUID?
+  @ObservationIgnored var linkChanged: ((MeterStore) -> Void)?
   private var latest: Reading?
   private var lastPacket = Date.distantPast
   private var timeout = Date.distantPast
@@ -46,32 +77,46 @@ enum Source: Equatable { case demo, offline, scanning, connecting, live }
   private(set) var held = false
   private(set) var reference: Double?
   private(set) var recording: Measurement?
-  private(set) var history: [Measurement] = []
+  var history: [Measurement] { library.history }
   private(set) var message = ""
   private(set) var warning = ""
-  private(set) var fahrenheit: Bool
-  private(set) var interval: Double
-  var theme: String { didSet { preferences.set(theme, forKey: "theme") } }
+  var fahrenheit: Bool { library.fahrenheit }
+  var interval: Double { library.interval }
 
-  init(radio: Radio, archive: Archive, preferences: UserDefaults = .standard) {
+  init(radio: Radio, library: MeterLibrary, slot: Int) {
     self.radio = radio
-    self.archive = archive
-    self.preferences = preferences
-    fahrenheit = preferences.bool(forKey: "fahrenheit")
-    interval = max(0.5, preferences.double(forKey: "interval"))
-    theme = preferences.string(forKey: "theme") ?? "自动"
+    self.library = library
+    self.slot = slot
     radio.event = { [weak self] event in self?.handle(event) }
-    do { history = try archive.load() } catch { notify("无法读取历史记录") }
+  }
+
+  // Standalone mode is also used by the BLE protocol/firmware round-trip tests.
+  convenience init(radio: Radio, archive: Archive, preferences: UserDefaults = .standard) {
+    self.init(radio: radio, library: MeterLibrary(archive: archive, preferences: preferences), slot: 0)
+    savesLaunchMode = true
+    if library.loadFailed { notify("无法读取历史记录") }
     if !preferences.bool(forKey: "leftDemo") { demo() }
+  }
+
+  private var aliasKey: String? { peripheralID.map { "meter.alias." + $0.uuidString } }
+  func rename(_ name: String) {
+    alias = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(30))
+    if let aliasKey { library.preferences.set(alias, forKey: aliasKey) }
+  }
+
+  var linkName: String {
+    if !alias.isEmpty { return alias }
+    guard let peripheralID else { return liveName }
+    return "\(liveName) · \(peripheralID.uuidString.prefix(4))"
   }
 
   var deviceName: String {
     switch source {
-    case .demo: return "演示设备"
+    case .demo: return alias.isEmpty ? demoName : alias
     case .offline: return "连接设备"
     case .scanning: return "搜索中"
     case .connecting: return "连接中"
-    case .live: return liveName
+    case .live: return linkName
     }
   }
   var mode: Mode { reading?.setting.mode ?? .dcV }
@@ -126,13 +171,17 @@ enum Source: Equatable { case demo, offline, scanning, connecting, live }
     switch source {
     case .demo: receive(simulator.next(now))
     case .live where now.timeIntervalSince(lastPacket) > 4:
-      disconnect("未收到有效读数，请重新连接")
+      lostLink("未收到有效读数，请重新连接")
     case .scanning where now > timeout:
-      disconnect("搜索已结束，请靠近设备并重试")
+      lostLink("搜索已结束，请靠近设备并重试")
     case .connecting where now > timeout:
-      disconnect("连接超时，请检查万用表")
+      lostLink("连接超时，请检查万用表")
     default: break
     }
+  }
+  private func lostLink(_ reason: String) {
+    disconnect(reason)
+    linkChanged?(self)
   }
   private func reset() {
     if recording != nil { stop() }
@@ -149,16 +198,19 @@ enum Source: Equatable { case demo, offline, scanning, connecting, live }
     nearby = []
     writable = false
     warning = reason
-    preferences.set(true, forKey: "leftDemo")
+    if savesLaunchMode { library.preferences.set(true, forKey: "leftDemo") }
     reset()
   }
-  func demo(_ setting: Setting = Setting()) {
+  func demo(_ setting: Setting = Setting(), name: String? = nil, at now: Date = Date()) {
     disconnect()
+    if peripheralID != nil { alias = "" }
+    peripheralID = nil
+    if let name { demoName = name }
     source = .demo
-    preferences.set(false, forKey: "leftDemo")
+    if savesLaunchMode { library.preferences.set(false, forKey: "leftDemo") }
     simulator = Simulator()
+    simulator.channel = slot
     simulator.setting = setting
-    let now = Date()
     for i in (0...120).reversed() {
       receive(simulator.next(now.addingTimeInterval(-Double(i) * 0.5)))
     }
@@ -171,6 +223,9 @@ enum Source: Equatable { case demo, offline, scanning, connecting, live }
   }
   func connect(_ device: Nearby) {
     guard source == .scanning else { return }
+    peripheralID = device.id
+    alias = aliasKey.flatMap { library.preferences.string(forKey: $0) } ?? ""
+    liveName = device.name
     source = .connecting
     timeout = Date().addingTimeInterval(12)
     radio.connect(device.id)
@@ -180,13 +235,14 @@ enum Source: Equatable { case demo, offline, scanning, connecting, live }
     case .found(let device) where source == .scanning:
       if !nearby.contains(where: { $0.id == device.id }) { nearby.append(device) }
     case .connected(let name, let supportsWrite) where source == .connecting:
-      liveName = name
+      if liveName.isEmpty || liveName == "蓝牙万用表" { liveName = name }
       writable = supportsWrite
       lastPacket = Date()
       source = .live
       nearby = []
+      linkChanged?(self)
     case .disconnected(let reason) where source != .demo && source != .offline:
-      disconnect(reason)
+      lostLink(reason)
     case .bytes(let data) where source == .live:
       if let sample = MeterProtocol.decode(data) { receive(sample) }
     case .writeFailed where pending != nil:
@@ -260,15 +316,13 @@ enum Source: Equatable { case demo, offline, scanning, connecting, live }
   }
   func changeTemperature(_ useFahrenheit: Bool) {
     guard canChange() else { return }
-    fahrenheit = useFahrenheit
-    preferences.set(useFahrenheit, forKey: "fahrenheit")
+    library.fahrenheit = useFahrenheit
   }
   func changeInterval(_ seconds: Double) {
     guard canChange() else { return }
-    interval = seconds
-    preferences.set(seconds, forKey: "interval")
+    library.interval = seconds
   }
-  func record() {
+  func record(groupID: UUID? = nil) {
     if recording != nil {
       stop()
       return
@@ -277,26 +331,25 @@ enum Source: Equatable { case demo, offline, scanning, connecting, live }
     recording = Measurement(
       mode: mode, source: deviceName, demonstration: source == .demo, scale: scale,
       reference: reference.map { scale.convert($0) },
-      samples: [raw.displayed(scale, reference: reference)])
+      samples: [raw.displayed(scale, reference: reference)], groupID: groupID, peripheralID: peripheralID, channel: slot)
     if held { stop() } else { checkpoint() }
   }
   func checkpoint() {
     guard let log = recording else { return }
-    do { try archive.put(log) } catch { notify("保存失败，请检查可用空间") }
+    do { try library.archive.put(log) } catch { notify("保存失败，请检查可用空间") }
   }
   private func stop() {
     guard let log = recording else { return }
-    history.insert(log, at: 0)
+    library.history.insert(log, at: 0)
     recording = nil
     do {
-      try archive.put(log)
+      try library.archive.put(log)
       notify("已保存至历史记录")
     } catch { notify("无法写入磁盘，请及时导出") }
   }
   func remove(_ log: Measurement) {
     do {
-      try archive.delete(log)
-      history.removeAll { $0.id == log.id }
+      try library.remove(log)
     } catch { notify("无法删除记录") }
   }
 }

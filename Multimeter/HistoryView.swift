@@ -4,40 +4,44 @@ import UniformTypeIdentifiers
 import Charts
 
 private struct LogExport: Transferable {
-  let measurement: Measurement
+  let measurements: [Measurement]
 
   static var transferRepresentation: some TransferRepresentation {
     DataRepresentation(exportedContentType: .commaSeparatedText) { export in
-      Data(export.measurement.csv().utf8)
+      Data(Measurement.csv(export.measurements).utf8)
     }
     .suggestedFileName { export in
-      let log = export.measurement
+      guard let log = export.measurements.first else { return "万用表.csv" }
       let timestamp = log.date.ISO8601Format().replacingOccurrences(of: ":", with: "-")
-      return "\(log.mode.title)-\(timestamp).csv"
+      let name = export.measurements.count > 1 ? "多表记录" : log.mode.title
+      return "\(name)-\(timestamp).csv"
     }
   }
 }
 
-private struct ExportAction: View {
-  let log: Measurement
+struct ExportAction: View {
+  let logs: [Measurement]
+
+  init(log: Measurement) { logs = [log] }
+  init(logs: [Measurement]) { self.logs = logs }
 
   var body: some View {
-    ShareLink(item: LogExport(measurement: log),
-              preview: SharePreview(log.mode.title, image: Image(systemName: "tablecells"))) {
-      Label("分享 CSV", systemImage: "square.and.arrow.up")
+    ShareLink(item: LogExport(measurements: logs),
+              preview: SharePreview("测量记录", image: Image(systemName: "tablecells"))) {
+      Label(logs.count > 1 ? "分享合并 CSV" : "分享 CSV", systemImage: "square.and.arrow.up")
     }
   }
 }
 
 struct HistoryView: View {
-  @Environment(MeterStore.self) private var meter
+  @Environment(MeterHub.self) private var hub
   @Environment(\.calendar) private var calendar
   @State private var search = ""
   @State private var removal: Measurement?
   @State private var restoreError = false
 
   private var groups: [Date: [Measurement]] {
-    let filtered = meter.history.filter { log in
+    let filtered = hub.library.history.filter { log in
       search.isEmpty || [log.mode.title, log.source, log.scale.unit, log.summaryValue, log.date.formatted(date: .abbreviated, time: .omitted)]
         .contains { $0.localizedCaseInsensitiveContains(search) }
     }
@@ -47,10 +51,17 @@ struct HistoryView: View {
   var body: some View {
     let sections = groups
     List {
-      if let active = meter.recording {
+      if hub.recording {
         Section("正在记录") {
-          LabeledContent(active.mode.title, value: active.elapsed).monospacedDigit()
-          Button("停止并保存") { meter.record() }
+          ForEach(hub.meters) { meter in
+            if let active = meter.recording {
+              HStack {
+                LabeledContent(active.source, value: active.elapsed).monospacedDigit()
+                Button("停止并保存", systemImage: "stop.circle.fill") { meter.record() }
+                  .labelStyle(.iconOnly).buttonStyle(.borderless).tint(.red)
+              }
+            }
+          }
         }
       }
       ForEach(sections.keys.sorted(by: >), id: \.self) { day in
@@ -75,7 +86,7 @@ struct HistoryView: View {
     }
     .listStyle(.insetGrouped)
     .overlay {
-      if sections.isEmpty && meter.recording == nil {
+      if sections.isEmpty && !hub.recording {
         if search.isEmpty {
           ContentUnavailableView("还没有记录", systemImage: "clock.arrow.circlepath",
                                  description: Text("测量时轻点“记录”开始采样，或保持读数后轻点“保存”。"))
@@ -88,8 +99,7 @@ struct HistoryView: View {
     .alert("删除这条记录？", isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } }),
            presenting: removal) { log in
       Button("删除", role: .destructive) {
-        meter.remove(log)
-        restoreError = meter.history.contains { $0.id == log.id }
+        do { try hub.library.remove(log) } catch { restoreError = true }
       }
       Button("取消", role: .cancel) {}
     } message: { _ in Text("删除后无法恢复。") }
@@ -105,7 +115,8 @@ private struct EntryLabel: View {
     let layout = typeSize >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
     layout {
       VStack(alignment: .leading, spacing: 4) {
-        Text(log.mode.title).font(.body.weight(.medium))
+        Text(log.source).font(.body.weight(.medium)).lineLimit(1)
+        Text(log.mode.title).font(.subheadline).foregroundStyle(.secondary)
         HStack(spacing: 5) {
           Text(log.date, format: .dateTime.hour().minute().second())
           if log.demonstration { Text("· 演示") }
@@ -125,7 +136,14 @@ private struct EntryLabel: View {
 }
 
 private struct LogDetail: View {
+  @Environment(MeterHub.self) private var hub
   let log: Measurement
+
+  private var group: [Measurement] {
+    guard let id = log.groupID else { return [] }
+    return hub.library.history.filter { $0.groupID == id }
+      .sorted { ($0.channel ?? 0) < ($1.channel ?? 0) }
+  }
 
   var body: some View {
     List {
@@ -161,6 +179,15 @@ private struct LogDetail: View {
         }
       }
       Section { ExportAction(log: log) }
+      if group.count > 1 {
+        Section("同组记录") {
+          NavigationLink { ComparisonView(archive: group) } label: {
+            Label("对比 \(group.count) 台万用表", systemImage: "chart.xyaxis.line")
+          }
+          .accessibilityIdentifier("compareGroup")
+          ExportAction(logs: group)
+        }
+      }
     }
     .navigationTitle(log.mode.title)
     .navigationBarTitleDisplayMode(.inline)

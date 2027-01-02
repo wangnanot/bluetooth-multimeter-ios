@@ -31,7 +31,7 @@ if [[ "$1" == launch ]]; then
   xcrun simctl boot "$phone"
   xcrun simctl install "$phone" "$RUNNER_TEMP/Derived/Build/Products/Debug-iphonesimulator/Multimeter.app"
   xcrun simctl status_bar "$phone" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
-  xcrun simctl launch "$phone" io.github.wangnanot.multimeter -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
+  xcrun simctl launch "$phone" io.github.wangnanot.multimeter -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN -leftDemo NO -demoCount 4
   sleep 12
   xcrun simctl io "$phone" screenshot "$RUNNER_TEMP/Launch/Meter.png"
   xcrun simctl ui "$phone" appearance dark

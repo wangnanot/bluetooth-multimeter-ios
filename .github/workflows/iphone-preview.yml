@@ -1,7 +1,7 @@
 name: Native iPhone preview
 on:
   push:
-    branches: [native-ios-0.2]
+    branches: [native-ios-0.2, native-ios-0.3]
   workflow_dispatch:
     inputs:
       latest_sdk:

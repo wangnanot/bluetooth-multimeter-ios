@@ -8,9 +8,9 @@ final class MeterUITests: XCTestCase {
     XCUIDevice.shared.orientation = .portrait
   }
 
-  private func launch(theme: String = "浅色", size: String = "UICTContentSizeCategoryL") {
+  private func launch(theme: String = "浅色", size: String = "UICTContentSizeCategoryL", count: Int = 1) {
     app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-theme", theme,
-                           "-UIPreferredContentSizeCategoryName", size, "-leftDemo", "NO"]
+                           "-UIPreferredContentSizeCategoryName", size, "-leftDemo", "NO", "-demoCount", String(count)]
     app.launch()
     XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))
   }
@@ -32,6 +32,61 @@ final class MeterUITests: XCTestCase {
     let fallback = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch
     XCTAssertTrue(fallback.waitForExistence(timeout: 4), "Missing \(id)")
     fallback.tap()
+  }
+
+  func testFourMeters() {
+    launch()
+    tap("device", "演示")
+    capture("18-choose")
+    tap("demoFour", "四表演示")
+    let elements = app.descendants(matching: .any)
+    for i in 0..<4 {
+      XCTAssertTrue(elements.matching(identifier: "meter-\(i)").firstMatch.waitForExistence(timeout: 8))
+    }
+    capture("19-four")
+    tap("monitor", "全屏")
+    capture("20-monitor")
+    tap("tile-1", "输出电压")
+    XCTAssertTrue(app.navigationBars["输出电压"].waitForExistence(timeout: 8))
+    tap("hold", "保持")
+    capture("21-one")
+    app.navigationBars.buttons.firstMatch.tap()
+    capture("22-held")
+    tap("meter-1", "输出电压")
+    tap("hold", "继续")
+    app.navigationBars.buttons.firstMatch.tap()
+    tap("compare", "对比")
+    XCTAssertTrue(app.navigationBars["趋势对比"].waitForExistence(timeout: 8))
+    capture("23-compare")
+  }
+
+  func testGroupRecording() {
+    launch(count: 4)
+    tap("recordAll", "全部记录")
+    Thread.sleep(forTimeInterval: 2)
+    capture("24-group")
+    tap("recordAll", "全部停止")
+    let stop = app.buttons["停止并保存"].firstMatch
+    XCTAssertTrue(stop.waitForExistence(timeout: 4))
+    stop.tap()
+    tap("journal", "历史记录")
+    let logs = app.descendants(matching: .any).matching(identifier: "savedRecording")
+    XCTAssertTrue(logs.firstMatch.waitForExistence(timeout: 8))
+    capture("25-history")
+    XCTAssertGreaterThanOrEqual(logs.count, 4)
+  }
+
+  func testMonitorDark() {
+    launch(theme: "深色", count: 4)
+    tap("monitor", "全屏")
+    capture("26-monitor-dark")
+    XCUIDevice.shared.orientation = .landscapeLeft
+    capture("27-monitor-wide")
+    XCUIDevice.shared.orientation = .portrait
+    tap("monitorDone", "完成")
+    tap("device", "演示")
+    tap("demoOne", "单表演示")
+    XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "readout").firstMatch.waitForExistence(timeout: 8))
   }
 
   func testAppearance() {

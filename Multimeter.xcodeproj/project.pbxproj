@@ -9,6 +9,9 @@
 /* Begin PBXBuildFile section */
 		01234A001234123456ABCD06 /* MultimeterApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01234B001234123456ABCD06 /* MultimeterApp.swift */; };
 		01234A001234123456ABCD05 /* MeterStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01234B001234123456ABCD05 /* MeterStore.swift */; };
+		01234A001234123456ABCD09 /* MeterHub.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01234B001234123456ABCD09 /* MeterHub.swift */; };
+		01234A001234123456ABCD10 /* Overview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01234B001234123456ABCD10 /* Overview.swift */; };
+		01234A001234123456ABCD11 /* Comparison.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01234B001234123456ABCD11 /* Comparison.swift */; };
 		01234A001234123456ABCD07 /* Trace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01234B001234123456ABCD07 /* Trace.swift */; };
 		01234A001234123456ABCD08 /* DeviceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01234B001234123456ABCD08 /* DeviceView.swift */; };
 		01234A001234123456ABCD04 /* MeterCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01234B001234123456ABCD04 /* MeterCore.swift */; };
@@ -24,6 +27,9 @@
 /* Begin PBXFileReference section */
 		01234B001234123456ABCD06 /* MultimeterApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MultimeterApp.swift; sourceTree = "<group>"; };
 		01234B001234123456ABCD05 /* MeterStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeterStore.swift; sourceTree = "<group>"; };
+		01234B001234123456ABCD09 /* MeterHub.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeterHub.swift; sourceTree = "<group>"; };
+		01234B001234123456ABCD10 /* Overview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Overview.swift; sourceTree = "<group>"; };
+		01234B001234123456ABCD11 /* Comparison.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Comparison.swift; sourceTree = "<group>"; };
 		01234B001234123456ABCD07 /* Trace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Trace.swift; sourceTree = "<group>"; };
 		01234B001234123456ABCD08 /* DeviceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceView.swift; sourceTree = "<group>"; };
 		01234B001234123456ABCD04 /* MeterCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeterCore.swift; sourceTree = "<group>"; };
@@ -76,6 +82,9 @@
 				504EC3131FED79650016851F /* Info.plist */,
 				01234B001234123456ABCD06 /* MultimeterApp.swift */,
 				01234B001234123456ABCD05 /* MeterStore.swift */,
+				01234B001234123456ABCD09 /* MeterHub.swift */,
+				01234B001234123456ABCD10 /* Overview.swift */,
+				01234B001234123456ABCD11 /* Comparison.swift */,
 				01234B001234123456ABCD07 /* Trace.swift */,
 				01234B001234123456ABCD08 /* DeviceView.swift */,
 				01234B001234123456ABCD04 /* MeterCore.swift */,
@@ -182,6 +191,9 @@
 			files = (
 				01234A001234123456ABCD06 /* MultimeterApp.swift in Sources */,
 				01234A001234123456ABCD05 /* MeterStore.swift in Sources */,
+				01234A001234123456ABCD09 /* MeterHub.swift in Sources */,
+				01234A001234123456ABCD10 /* Overview.swift in Sources */,
+				01234A001234123456ABCD11 /* Comparison.swift in Sources */,
 				01234A001234123456ABCD07 /* Trace.swift in Sources */,
 				01234A001234123456ABCD08 /* DeviceView.swift in Sources */,
 				01234A001234123456ABCD04 /* MeterCore.swift in Sources */,
@@ -316,7 +328,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.2.0;
+				MARKETING_VERSION = 0.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = io.github.wangnanot.multimeter;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
@@ -337,7 +349,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.2.0;
+				MARKETING_VERSION = 0.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = io.github.wangnanot.multimeter;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "";
