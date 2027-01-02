@@ -36,7 +36,7 @@ test: build/test-meter build/meter
 
 interop: tests/main.swift tests/module.modulemap meter.h meter.c | build
 	$(CC) $(CFLAGS) -c meter.c -o build/meter.o
-	$(SWIFTC) $(SWIFT_FLAGS) -I tests $(IOS_DIR)/MeterCore.swift $(IOS_DIR)/MeterStore.swift \
+	$(SWIFTC) $(SWIFT_FLAGS) -I tests $(IOS_DIR)/MeterCore.swift $(IOS_DIR)/MeterStore.swift $(IOS_DIR)/MeterHub.swift \
 	    tests/main.swift build/meter.o -o build/ios-roundtrip
 	./build/ios-roundtrip
 

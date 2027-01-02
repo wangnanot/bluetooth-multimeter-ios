@@ -98,3 +98,57 @@ precondition(store.isReadOnly && !store.canConfigure)
 store.request(Setting(mode: .dcV))
 precondition(store.pending == nil && store.mode == .continuity)
 print("PASS  continuity, timeout, reconnect and read-only mode")
+
+// Same advertised name and service, four independent peripheral identities.
+// Deliver notifications out of order while multiple writes are pending.
+var ports: [Loopback] = []
+let hub = MeterHub(archive: Archive(root: root), preferences: prefs) {
+  let port = Loopback()
+  ports.append(port)
+  return port
+}
+let meters = (0..<5).map { _ in Nearby(id: UUID(), name: "MeterSim", rssi: -60) }
+var peers: [Loopback] = []
+for device in meters.prefix(4) {
+  hub.scan()
+  let peer = ports.last!
+  peer.event?(.found(device))
+  hub.connect(device)
+  precondition(peer.device.subscribed)
+  peers.append(peer)
+}
+let active = hub.meters
+let count = ports.count
+hub.scan()
+hub.connect(meters[4])
+precondition(active.count == 4 && ports.count == count)
+let targets = [Setting(mode: .dcV, manual: 1), Setting(mode: .dcA, manual: 2),
+               Setting(mode: .resistance), Setting(mode: .temperature)]
+for index in active.indices { active[index].request(targets[index]) }
+precondition(peers.allSatisfy { $0.writes == 1 })
+for index in [2, 0, 3, 1] {
+  let before = active.filter { $0.pending != nil }.count
+  peers[index].notify()
+  precondition(active[index].reading?.setting == targets[index])
+  precondition(active.filter { $0.pending != nil }.count == before - 1)
+}
+precondition(active[0].value == nil && active[0].status.contains("超出量程"))
+precondition(active[1].scale.format(active[1].value!) == "150.00")
+precondition(active[2].value == 1 && active[3].value == 25.5)
+hub.toggleRecording()
+for round in 0..<120 {
+  for i in 0..<4 {
+    let index = (round + i) % 4
+    peers[index].notify()
+    precondition(active[index].reading?.setting == targets[index])
+  }
+}
+peers[1].event?(.disconnected("模拟掉线"))
+precondition(!peers[1].device.subscribed && hub.meters.count == 3)
+precondition(hub.meters.allSatisfy { $0.recording != nil })
+for i in [3, 2, 0] { peers[i].notify() }
+hub.toggleRecording()
+let saved = try hub.library.archive.load()
+precondition(saved.count == 4 && Set(saved.compactMap(\.peripheralID)).count == 4)
+precondition(Set(saved.compactMap(\.groupID)).count == 1)
+print("PASS  4 C meters, 480 interleaved notifications, targeted writes and isolated disconnect")

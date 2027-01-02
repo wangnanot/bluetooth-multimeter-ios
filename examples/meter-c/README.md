@@ -1,6 +1,8 @@
 # MeterSim · 万用表端 C 示例
 
-用于 iPhone 万用表 0.2.0 和 [BLE v1](../../BLE-v1.md) 的联调。Windows 电脑充当低功耗蓝牙外设，iPhone 是中心设备。无需开发板、万用表或表笔。程序仅生成模拟读数，不能用于判断电路是否安全。
+用于 iPhone 万用表 0.2.0、0.3.0 和 [BLE v1](../../BLE-v1.md) 的联调。Windows 电脑充当低功耗蓝牙外设，iPhone 是中心设备。无需开发板、万用表或表笔。程序仅生成模拟读数，不能用于判断电路是否安全。
+
+0.3.0 的「四表演示」可直接在手机使用。Windows 程序每个实例模拟一台表，单个蓝牙适配器上多开程序不能保证提供四个独立的 BLE 外设标识。真机四路联调需准备四个不同的外设。
 
 ## 第一次连接
 
@@ -66,11 +68,11 @@ TX  01 03 02 00 9A 99 19 3E 56
 | `main.c`、`console.h` | 菜单、离线命令和十六进制收发日志 |
 | `windows/ble_windows.c`、`windows/ble_abi.h` | 以 C 调用 Windows Runtime，创建 GATT 服务、通知和带响应写入 |
 | `tests/test_meter.c` | 已知报文、非法输入、量程、固定值、订阅与断开测试 |
-| `tests/main.swift` | 通过内存回环将 C 示例与 iOS 工程的 MeterProtocol、MeterStore 连接 |
+| `tests/main.swift` | 通过内存回环将四个独立的 C 模拟器实例与 iOS 的 MeterHub 和 MeterStore 连接 |
 
 **Windows 编译**  在安装了 Windows 10/11 SDK 和 C++ 桌面开发工具的 VS 2022 x64 Native Tools 命令提示符进入本目录，运行 `build.cmd`。脚本以 C11 编译测试和 `build\MeterSim.exe`，链接系统的 runtimeobject 和 ole32 库。
 
-**Linux 或 macOS**  在本目录运行以下命令。普通 C 离线程序只需 C11 编译器和 make。Swift 回环测试需要相对路径 `../../Multimeter` 的两份 App 源文件，也可用 `make interop IOS_DIR=目录` 指定路径。交叉编译 Windows x64 版使用 Zig 0.14.1。
+**Linux 或 macOS**  在本目录运行以下命令。普通 C 离线程序只需 C11 编译器和 make。Swift 回环测试需要相对路径 `../../Multimeter` 的 `MeterCore.swift`、`MeterStore.swift` 和 `MeterHub.swift`，也可用 `make interop IOS_DIR=目录` 指定路径。交叉编译 Windows x64 版使用 Zig 0.14.1。
 
 ```sh
 make test

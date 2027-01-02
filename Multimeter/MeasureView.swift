@@ -40,14 +40,14 @@ struct MeasureView: View {
             .accessibilityIdentifier("device")
         }
         if !detail {
-        NavigationLink { HistoryView() } label: {
-          Label("历史记录", systemImage: "clock.arrow.circlepath")
-        }
-        .accessibilityIdentifier("journal")
-        NavigationLink { PreferencesView() } label: {
-          Label("设置", systemImage: "gearshape")
-        }
-        .accessibilityIdentifier("settings")
+          NavigationLink { HistoryView() } label: {
+            Label("历史记录", systemImage: "clock.arrow.circlepath")
+          }
+          .accessibilityIdentifier("journal")
+          NavigationLink { PreferencesView() } label: {
+            Label("设置", systemImage: "gearshape")
+          }
+          .accessibilityIdentifier("settings")
         }
       }
       if showingMeter {

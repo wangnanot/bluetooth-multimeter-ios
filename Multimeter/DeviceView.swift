@@ -60,6 +60,10 @@ struct DeviceView: View {
         Text(session.recording == nil ? "其他设备会继续测量。" : "将保存这台万用表的记录，其他设备会继续测量。")
       }
       .renameMeter($rename)
+      .onDisappear {
+        hub.cancelSearch()
+        hub.problem = ""
+      }
     }
   }
 
@@ -202,6 +206,7 @@ struct PreferencesView: View {
       }
     }
     .navigationTitle("设置")
+    .navigationBarTitleDisplayMode(.large)
   }
 }
 
@@ -213,7 +218,7 @@ private struct GuidanceView: View {
         Text("切换档位或量程前先断开表笔，按万用表说明书核对插孔、量程和安全等级。")
       }
       Section("测量") {
-        Text("轻点左上角的设备按钮连接蓝牙万用表。可连接最多 4 台。选择“四表演示”即可试用多表总览。")
+        Text("轻点设备按钮连接蓝牙万用表。可连接最多 4 台。选择“四表演示”即可试用多表总览。")
         Text("在总览轻点一台表查看详情，长按可重命名。轻点全屏可同时放大各表读数。")
         Text("轻点读数可全屏查看。长按可复制。按住曲线可查看某一时刻的具体数值。")
         Text("保持会暂停屏幕更新。相对测量以当前读数为基准，显示之后的差值。OL 表示超量程或开路。")

@@ -140,7 +140,8 @@ private struct MeterRow: View {
       HStack {
         Text(meter.deviceName).font(.headline).lineLimit(large ? 2 : 1)
         Spacer(minLength: 8)
-        if !large { BatteryLevel(battery: meter.reading?.battery) }
+        BatteryLevel(battery: meter.reading?.battery)
+          .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
       }
       HStack(spacing: 12) {
         SmallDigits(meter: meter, size: large ? 48 : (compact ? 32 : 39))
@@ -153,12 +154,11 @@ private struct MeterRow: View {
       HStack(spacing: 5) {
         if meter.recording != nil { Image(systemName: "record.circle").foregroundStyle(.red) }
         Text(meter.caption).monospacedDigit()
-        if large { BatteryLevel(battery: meter.reading?.battery) }
       }
       .font(.subheadline).foregroundStyle(.secondary)
     }
     .padding(.trailing, 4)
-    .padding(.vertical, compact ? 6 : 10)
+    .padding(.vertical, large ? 14 : compact ? 6 : 10)
     .frame(minHeight: height, alignment: .leading)
     .accessibilityElement(children: .combine)
     .accessibilityHint("轻点查看这台万用表，长按显示快捷操作")
@@ -195,7 +195,8 @@ private struct SmallDigits: View {
       Text(text)
         .font(.system(size: size, weight: .medium, design: .rounded)).monospacedDigit()
         .contentTransition(.numericText(value: number ?? 0))
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: text)
+        // Avoid rolling through intermediate digits on each 500 ms notification.
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: meter.mode)
       if number != nil {
         Text(meter.scale.unit)
           .font(.system(size: size * 0.51, weight: .medium, design: .rounded))

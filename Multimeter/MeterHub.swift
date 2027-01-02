@@ -88,7 +88,10 @@ import Observation
   private func linkChanged(_ session: MeterStore) {
     if session === candidate {
       candidate = nil
-      guard session.source == .live else { problem = session.warning; return }
+      guard session.source == .live else {
+        problem = session.warning
+        return
+      }
       // Keep the old view until subscription succeeds. Never mix real and simulated data.
       if demo { leaveDemo() }
       guard !demo, meters.count < Self.limit,

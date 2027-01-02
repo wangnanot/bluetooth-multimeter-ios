@@ -65,7 +65,7 @@ private struct MeterRoot: View {
         }
       }
     }
-    .sheet(isPresented: $model.devicesPresented, onDismiss: hub.cancelSearch) {
+    .sheet(isPresented: $model.devicesPresented) {
       DeviceView()
         .presentationDetents(typeSize.isAccessibilitySize || hub.meters.count > 1 ? [.large] : [.medium, .large])
         .presentationDragIndicator(.visible)

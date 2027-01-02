@@ -49,6 +49,7 @@ jobs:
           xcodebuild -version
           python3 -m unittest discover -s Tests -p 'test_*.py'
           sh Tests/run.sh
+          make -C examples/meter-c test interop
       - name: Build iPhone app and native UI tests
         run: bash Tests/Simulator/run.sh build
       - name: Boot iPhone and launch the meter
@@ -59,7 +60,17 @@ jobs:
           name: iPhone-launch
           path: ${{ runner.temp }}/Launch
           retention-days: 7
-      - name: Run native UI tests and capture screens
+      - name: Check multi-meter navigation and recording
+        run: bash Tests/Simulator/run.sh multi
+      - name: Save multi-meter captures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: iPhone-multi
+          path: ${{ runner.temp }}/Images
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Check single-meter interactions
         run: bash Tests/Simulator/run.sh test
       - name: Archive simulator captures
         if: always()

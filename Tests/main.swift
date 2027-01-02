@@ -199,6 +199,138 @@ check(constant.axisLabel(-1e-12).first != "-", "no negative zero")
 check(constant.limits.upperBound > constant.limits.lowerBound, "instant snapshot has valid bounds")
 let opened = Trace([Sample(time: origin, value: nil)], digits: 3)
 check(opened.statistics == nil && opened.points.isEmpty, "no invented samples for OL")
+// Multi-meter tests exercise the actual coordinator and stores with isolated radio callbacks.
+let multiFolder = folder.appendingPathComponent("Multi")
+let multiArchive = Archive(root: multiFolder)
+let multiKey = key + ".multi"
+let multiDefaults = UserDefaults(suiteName: multiKey)!
+defer { multiDefaults.removePersistentDomain(forName: multiKey) }
+var ports: [TestRadio] = []
+func newRadio() -> Radio {
+  let port = TestRadio()
+  ports.append(port)
+  return port
+}
+let hub = MeterHub(archive: multiArchive, preferences: multiDefaults, makeRadio: newRadio)
+check(hub.demo && hub.meters.count == 1 && hub.meters[0].mode == .dcV, "single demo preserved")
+hub.showDemo(count: 4)
+check(hub.meters.count == 4 && Set(hub.meters.map(\.id)).count == 4, "four unique demos")
+check(hub.meters.map(\.mode) == [.dcV, .dcV, .dcA, .dcA], "input and output signals")
+check(hub.meters.allSatisfy { $0.samples.count == 121 && $0.source == .demo }, "four live histories")
+check(Set(hub.meters.compactMap(\.value)).count == 4, "independent demo generators")
+let four = hub.meters
+let at = Date()
+four[0].hold()
+four[1].relative()
+four[2].request(Setting(mode: .resistance))
+check(four[0].held && four[1].reference != nil && four[2].mode == .resistance && four[3].mode == .dcA, "per-meter controls")
+check(!hub.canRecordAll, "held meter not converted to snapshot by group record")
+hub.tick(at.addingTimeInterval(0.6))
+check(four[0].samples.count == 121 && four[3].samples.count == 122, "holding one does not pause others")
+four[0].hold()
+four[0].rename("输入,\"12 V\"")
+hub.toggleRecording()
+let batch = four[0].recording?.groupID
+check(batch != nil && four.allSatisfy { $0.recording?.groupID == batch }, "one recording group")
+hub.tick(at.addingTimeInterval(1.3))
+hub.checkpoint()
+let drafts = try multiArchive.load()
+check(drafts.count == 4 && drafts.allSatisfy { $0.demonstration }, "checkpoint four separate logs")
+hub.showDemo(count: 1)
+hub.scan()
+check(hub.meters.count == 4 && hub.candidate == nil, "never replace a recording demo")
+hub.toggleRecording()
+check(hub.library.history.count == 4 && !hub.recording, "four logs in shared archive")
+let csv = Measurement.csv(hub.library.history)
+check(csv.contains("\"输入,\"\"12 V\"\"\"") && csv.contains("输出电流") && csv.contains("设备名称"), "quoted, labeled CSV")
+check(csv.components(separatedBy: "\r\n").count == 1 + drafts.flatMap(\.samples).count, "all grouped samples exported")
+var legacy = try JSONSerialization.jsonObject(with: JSONEncoder().encode(drafts[0])) as! [String: Any]
+for field in ["groupID", "peripheralID", "channel"] { legacy.removeValue(forKey: field) }
+let oldLog = try JSONDecoder().decode(Measurement.self, from: JSONSerialization.data(withJSONObject: legacy))
+check(oldLog.id == drafts[0].id && oldLog.groupID == nil, "legacy 0.2 logs load")
+let restored = MeterHub(archive: multiArchive, preferences: multiDefaults, makeRadio: newRadio)
+check(restored.demo && restored.meters.count == 4, "remember four-demo preference")
+hub.scan()
+ports.last!.event?(.disconnected("蓝牙不可用"))
+check(hub.candidate == nil && hub.meters.map(\.id) == four.map(\.id), "failed scan leaves demo running")
+hub.scan()
+hub.cancelSearch()
+check(hub.meters.count == 4 && hub.problem.isEmpty, "cancel a search without side effects")
+let devices = (0..<5).map { i in
+  Nearby(id: UUID(uuidString: "000\(i)0000-0000-0000-0000-000000000000")!, name: "Same name", rssi: -55)
+}
+var channels: [TestRadio] = []
+func connectMeter(_ i: Int) {
+  hub.scan()
+  let channel = ports.last!
+  for d in devices { channel.event?(.found(d)) }
+  channel.event?(.found(devices[i]))
+  check(Set(hub.available.map(\.id)).count == hub.available.count, "deduplicate advertisements")
+  if i > 0 && i < 4 {
+    check(hub.available.count == 5 - i, "no rediscovery of an active meter")
+    hub.connect(devices[0])
+    check(channel.selected == nil, "cannot bind the same peripheral twice")
+  }
+  hub.connect(devices[i])
+  check(channel.selected == devices[i].id && hub.candidate?.source == .connecting, "one pending connection")
+  hub.scan()
+  check(channel === ports.last!, "pending connection owns scan slot")
+  channel.event?(.connected("Same name", writable: i != 3))
+  check(channel.calls.isEmpty && hub.candidate == nil && !hub.demo, "subscription replaces demo, no initial write")
+  channels.append(channel)
+  var frame = sample
+  frame[8] = UInt8(80 + i)
+  channel.send(frame)
+}
+for i in 0..<4 { connectMeter(i) }
+let active = hub.meters
+check(active.count == 4 && Set(active.map(\.deviceName)).count == 4, "same-name BLE meters remain distinct")
+check(active.compactMap(\.peripheralID) == Array(devices.prefix(4)).map(\.id), "stable BLE identity")
+check(active.map { $0.reading?.battery } == [80, 81, 82, 83], "interleaved readings stay isolated")
+let limit = ports.count
+hub.scan()
+hub.connect(devices[4])
+hub.showDemo(count: 4)
+check(!hub.canScan && ports.count == limit && hub.meters.count == 4 && !hub.demo, "fifth device refused")
+active[0].request(Setting(mode: .dcA))
+active[1].request(Setting(mode: .resistance))
+active[3].request(Setting(mode: .acV))
+check(channels[0].calls == [Data([1,3,255])] && channels[1].calls == [Data([1,5,255])], "targeted writes")
+check(channels[2].calls.isEmpty && channels[3].calls.isEmpty, "no broadcast or write to read-only meter")
+channels[2].send([1, 3, 3, 1, 0, 0, 160, 63, 100])
+channels[1].event?(.writeFailed)
+check(active[0].pending != nil && active[1].pending == nil && active[2].mode == .dcA, "other replies cannot acknowledge a request")
+channels[0].send([1, 3, 3, 1, 0, 0, 160, 63, 100])
+check(active[0].pending == nil && active[0].mode == .dcA && active[1].mode == .dcV, "confirmed correct meter")
+active[1].rename("负载端")
+hub.toggleRecording()
+channels[1].event?(.disconnected("断线测试"))
+check(hub.meters.count == 3 && hub.meters.allSatisfy { $0.recording != nil }, "keep three live recordings")
+check(active[1].reading == nil && hub.library.history.first?.source == "负载端", "disconnect clears and saves only lost meter")
+channels[1].send(sample)
+check(active[1].reading == nil && active[0].source == .live, "ignore late callbacks")
+hub.scan()
+hub.cancelSearch()
+check(hub.meters.allSatisfy { $0.recording != nil } && channels[0].selected == devices[0].id, "scan cancellation is independent")
+hub.scan()
+let againRadio = ports.last!
+againRadio.event?(.found(devices[1]))
+hub.connect(devices[1])
+againRadio.event?(.connected("Same name", writable: true))
+againRadio.send(sample)
+check(hub.meters.last?.deviceName == "负载端" && hub.meters.last?.slot == 1, "restore alias and reuse free slot")
+check(hub.meters.last?.recording == nil && hub.recording, "new connection does not inherit running log")
+hub.toggleRecording()
+check(!hub.recording && hub.library.history.count == 8, "stop does not start new recordings")
+hub.disconnect(active[0])
+check(hub.meters.count == 3 && channels[0].selected == nil && channels[2].selected != nil, "disconnect only one")
+connectMeter(4)
+check(hub.meters.count == 4 && hub.meters.last?.slot == 0, "fourth slot reusable")
+hub.tick(Date().addingTimeInterval(5))
+check(hub.meters.isEmpty && !hub.demo, "remove every stale session in a single tick")
+let afterLive = MeterHub(archive: multiArchive, preferences: multiDefaults, makeRadio: newRadio)
+check(afterLive.meters.isEmpty && afterLive.library.history.count == 8, "no demo fallback or lost log on restart")
+
 print(
   "PASS \(checks) Swift checks: protocol, simulator, range, relative value, logging, CSV and radio lifecycle"
 )
